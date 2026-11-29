@@ -9,12 +9,6 @@ import { fileURLToPath, URL } from 'node:url';
 import { checkLintRuntime, checkStorageRuntime } from './check-install-runtime.mjs';
 import { sameInstallPath } from './install-file.mjs';
 import { shellCommands } from '../hooks/command-guard/shell-commands.mjs';
-import {
-  antigravityRuleFile,
-  parseAntigravityRuleFrontmatter,
-  stripRuleFrontmatter,
-} from '../hooks/code-quality-review/review-request.mjs';
-
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const windows = process.platform === 'win32';
 const codexOnly = new Set(['antigravity-worker']);
@@ -23,15 +17,15 @@ const retiredSkillPaths = [
   'agents-md-editor/scripts/compare_size.py',
   'task-lessons/scripts/location.ps1',
   'concept-explainer',
+  'review-workflow',
 ];
 const hooks = [
   ['prompt-secret-checker', 'secret-checker', 'UserPromptSubmit', 'PreInvocation'],
-  ['code-quality-review', 'code-quality-review', 'UserPromptSubmit', 'PreInvocation', 'Stop'],
   ['command-guard', 'command-guard', 'PreToolUse', 'PreToolUse'],
 ];
 const commitHook = join('hooks', 'commit-secret-checker');
 const commitFiles = new Set(['pre-commit', 'commit-secret-checker.mjs', 'gitleaks.toml']);
-const testFile = name => name.endsWith('.test.mjs') || name === 'test-temp.mjs';
+const testFile = name => name.endsWith('.test.mjs') || name === 'verify-lint.mjs';
 let failed = false;
 
 function report(label, problems = []) {
@@ -115,7 +109,7 @@ function matchesTool(matcher, tool) {
   catch { return false; }
 }
 
-function checkRegistration(registrations, label, path, event, tool, prepare, secret) {
+function checkRegistration(registrations, label, path, event, tool, secret) {
   const found = registrations.filter(entry => entry.event === event && entry.script && basename(entry.script) === basename(path));
   const problems = [];
   if (found.length !== 1) problems.push(found.length ? '같은 이벤트에 중복 등록됨' : '등록 누락');
@@ -123,55 +117,13 @@ function checkRegistration(registrations, label, path, event, tool, prepare, sec
     if (!entry.enabled) problems.push('등록 비활성화됨');
     if (!isAbsolute(entry.script) || !sameInstallPath(entry.script, path)) problems.push('등록이 예상 설치본을 가리키지 않음');
     if (!executable(entry.node)) problems.push('등록된 Node 실행 파일을 찾을 수 없음');
-    if (entry.args.join(' ') !== (prepare ? '--prepare' : '')) problems.push('등록 실행 인자 불일치');
+    if (entry.args.length !== 0) problems.push('등록 실행 인자 불일치');
     if (tool && !matchesTool(entry.matcher, tool)) problems.push('터미널 도구 matcher 불일치');
     if (secret && !executable(entry.gitleaks ?? (process.env.AI_SETTING_GITLEAKS_BIN || 'gitleaks'))) {
       problems.push('Gitleaks 실행 파일을 찾을 수 없음');
     }
   }
   report(`${label} · ${event}`, problems);
-}
-
-function normalizeBody(markdown) {
-  return stripRuleFrontmatter(markdown).replace(/^\uFEFF/, '').replaceAll('\r\n', '\n').trim();
-}
-
-function checkAntigravityReviewRule(home) {
-  const sourcePath = join(repo, 'hooks', 'code-quality-review', 'REVIEW.md');
-  const targetPath = join(home, 'rules', antigravityRuleFile);
-  const label = `Antigravity rules/${antigravityRuleFile}`;
-  let sourceBody;
-  try {
-    sourceBody = normalizeBody(readFileSync(sourcePath, 'utf8'));
-  } catch {
-    report(label, ['원본 REVIEW.md를 읽을 수 없음']);
-    return;
-  }
-  const installed = lstatSync(targetPath, { throwIfNoEntry: false });
-  if (!installed) {
-    report(label, [`${antigravityRuleFile} 누락`]);
-    return;
-  }
-  if (!installed.isFile()) {
-    report(label, [`${antigravityRuleFile} 파일 형식 확인 (실제 복사본 필요)`]);
-    return;
-  }
-  let targetText;
-  try {
-    targetText = readFileSync(targetPath, 'utf8');
-  } catch {
-    report(label, [`${antigravityRuleFile}를 읽을 수 없음`]);
-    return;
-  }
-  const problems = [];
-  const frontmatter = parseAntigravityRuleFrontmatter(targetText);
-  if (!frontmatter || frontmatter.trigger !== 'model_decision' || !frontmatter.description) {
-    problems.push('frontmatter(trigger: model_decision, description) 누락 또는 불일치');
-  }
-  if (normalizeBody(targetText) !== sourceBody) {
-    problems.push(`${antigravityRuleFile} 본문 내용 불일치`);
-  }
-  report(label, problems);
 }
 
 function checkRetiredSkillPaths(home, codex) {
@@ -187,21 +139,35 @@ function checkRetiredSkillPaths(home, codex) {
   report(`${codex ? 'Codex' : 'Antigravity'} 폐기·제외 스킬 경로`, problems);
 }
 
+function checkRetiredReview(name, home, codex, registrations) {
+  const legacyLint = codex ? join(home, 'lints') : join(home, '..', 'lints');
+  const paths = [join(home, 'hooks', 'code-quality-review'), legacyLint];
+  if (!codex) paths.push(join(home, 'rules', 'code-quality-review.md'));
+  const problems = [];
+  for (const path of paths) {
+    try {
+      if (lstatSync(path, { throwIfNoEntry: false })) problems.push(`퇴역한 설치 경로 남아 있음 (${path})`);
+    } catch {
+      problems.push(`설치 경로를 확인할 수 없음 (${path})`);
+    }
+  }
+  if (registrations?.some(entry => entry.script && /^(?:codex|gemini)-code-quality-review\.mjs$/i.test(basename(entry.script)))) {
+    problems.push('퇴역한 품질 검토 훅 등록 남아 있음');
+  }
+  if (problems.length) report(`${name} 이전 검토 훅·린트 정리`, problems);
+}
+
 function checkClient(codex, runtime) {
   const name = codex ? 'Codex' : 'Antigravity';
   const adapter = codex ? 'codex' : 'gemini';
   const home = codex ? resolve(process.env.CODEX_HOME || join(homedir(), '.codex')) : join(homedir(), '.gemini', 'config');
   const guide = codex ? join(home, 'AGENTS.md') : join(homedir(), '.gemini', 'GEMINI.md');
-  const lintHome = codex ? home : join(homedir(), '.gemini');
+  const lint = join(home, 'skills', 'code-review-workflow', 'scripts', 'lint', 'lint.mjs');
   checkCopy(`${name} 전역 지침`, join('global', 'AGENTS.md'), guide);
-  for (const file of ['eslint.config.mjs', 'lint.mjs', 'package.json', 'package-lock.json']) {
-    const source = join('lints', file);
-    checkCopy(`${name} 전역 린트 ${file}`, source, join(lintHome, source));
-  }
   for (const skill of readdirSync(join(repo, 'skills'), { withFileTypes: true })) {
     if (skill.isDirectory() && (codex || !codexOnly.has(skill.name))) {
       const source = join('skills', skill.name);
-      checkCopy(`${name} ${source}`, source, join(home, source), entry => !testFile(entry.name));
+      checkCopy(`${name} ${source}`, source, join(home, source), entry => entry.name !== 'node_modules' && !testFile(entry.name));
     }
   }
   checkRetiredSkillPaths(home, codex);
@@ -210,21 +176,20 @@ function checkClient(codex, runtime) {
   catch (error) {
     report(`${name} hooks.json`, [error.code === 'ENOENT' ? '등록 파일 누락' : '등록 파일을 읽거나 해석할 수 없음']);
   }
-  for (const [hook, entry, codexEvent, geminiEvent, stop] of hooks) {
+  for (const [hook, entry, codexEvent, geminiEvent] of hooks) {
     const source = join('hooks', hook);
     const installed = join(home, source);
     const label = `${name} ${hook}`;
     checkCopy(label, source, installed, file => file.isDirectory() ? file.name === adapter
-      : !testFile(file.name) && (!file.name.endsWith('.md') || (codex && file.name === 'REVIEW.md')));
+      : !testFile(file.name) && !file.name.endsWith('.md'));
     if (!registrations) continue;
     const script = join(installed, adapter, `${adapter}-${entry}.mjs`);
     const tool = hook === 'command-guard' ? (codex ? 'Bash' : 'run_command') : undefined;
-    checkRegistration(registrations, label, script, codex ? codexEvent : geminiEvent, tool, Boolean(stop), hook === 'prompt-secret-checker');
-    if (stop) checkRegistration(registrations, label, script, stop);
+    checkRegistration(registrations, label, script, codex ? codexEvent : geminiEvent, tool, hook === 'prompt-secret-checker');
   }
-  if (!codex) checkAntigravityReviewRule(home);
+  checkRetiredReview(name, home, codex, registrations);
   if (runtime) {
-    report(`${name} 전역 린트 실행 (정상 JS·규칙 위반 TS)`, checkLintRuntime(join(lintHome, 'lints', 'lint.mjs')));
+    report(`${name} 워크플로우 린트 실행 (정상 JS·규칙 위반 TS)`, checkLintRuntime(lint));
     const artifacts = join(home, 'skills', 'compare-changes', 'artifacts');
     report(`${name} compare-changes/artifacts 읽기·쓰기·삭제`, checkStorageRuntime(artifacts));
     const lessons = (codex && process.env.CODEX_LESSONS_DIR) || join(home, 'skills', 'task-lessons', 'lessons');

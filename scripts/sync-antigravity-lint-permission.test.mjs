@@ -14,7 +14,7 @@ function fixture(t) {
   const gemini = join(home, '.gemini');
   const app = join(gemini, 'config', 'config.json');
   const cli = join(gemini, 'antigravity-cli', 'settings.json');
-  const lintFolder = join(gemini, 'lints');
+  const lintFolder = join(gemini, 'config', 'skills', 'code-review-workflow', 'scripts', 'lint');
   const rule = `read_file(${process.platform === 'win32' ? lintFolder.replaceAll('\\', '/') : lintFolder})`;
   return { home, app, cli, rule, lintFolder };
 }
@@ -51,6 +51,19 @@ test('앱과 CLI에 린트 폴더 읽기 권한을 추가하고 원본과 다른
   assert.deepEqual([...syncAntigravityLintPermission(home)], [{ path: app, added: false }, { path: cli, added: false }]);
   assert.deepEqual(readdirSync(dirname(app)), appFiles);
   assert.deepEqual(readdirSync(dirname(cli)), cliFiles);
+});
+
+test('예전의 정확한 린트 읽기 권한을 바꾸고 다른 권한을 보존한다', t => {
+  const { home, app, rule } = fixture(t);
+  const old = join(home, '.gemini', 'lints').replaceAll('\\', '/');
+  const oldRule = `read_file(${old})`;
+  const extra = `write_file(${old})`;
+  const config = { userSettings: { globalPermissionGrants: { allow: [oldRule, extra, rule] } } };
+  writeConfig(app, JSON.stringify(config));
+  const [result] = [...syncAntigravityLintPermission(home)];
+  assert.equal(result.added, true);
+  assert.deepEqual(JSON.parse(readFileSync(app, 'utf8')).userSettings.globalPermissionGrants.allow, [extra, rule]);
+  assert.deepEqual([...syncAntigravityLintPermission(home)], [{ path: app, added: false }]);
 });
 
 test('기존 폴더 권한을 재사용하고 설정 파일을 다시 쓰지 않는다', t => {

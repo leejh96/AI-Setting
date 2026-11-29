@@ -31,7 +31,7 @@ function coversFolder(rule, folder, actions) {
   return suffix !== '..' && !suffix.startsWith(`..${sep}`) && !isAbsolute(suffix);
 }
 
-function updatePermission(path, keys, folder, action, label) {
+function updatePermission(path, keys, folder, action, label, previousFolder) {
   const original = readInstallFile(path);
   let config = {};
   if (original) {
@@ -50,14 +50,20 @@ function updatePermission(path, keys, folder, action, label) {
     }
   }
   const allowed = action === 'write_file' ? ['write_file'] : fileActions;
-  if (lists.allow?.some(rule => coversFolder(rule, folder, allowed))) return { path, added: false };
-  const target = process.platform === 'win32' ? folder.replaceAll('\\', '/') : folder;
-  lists.allow = [...(lists.allow ?? []), `${action}(${target})`];
+  const grant = target => `${action}(${process.platform === 'win32' ? target.replaceAll('\\', '/') : target})`;
+  const originalAllow = lists.allow ?? [];
+  const previousGrant = previousFolder ? grant(previousFolder) : undefined;
+  const next = originalAllow.filter(rule => rule !== previousGrant);
+  if (!next.some(rule => coversFolder(rule, folder, allowed))) next.push(grant(folder));
+  if (next.length === originalAllow.length && next.every((rule, index) => rule === originalAllow[index])) {
+    return { path, added: false };
+  }
+  lists.allow = next;
   const backup = replaceInstallFile(path, original, JSON.stringify(config, null, 2) + '\n', label);
   return { path, added: true, backup };
 }
 
-function syncPermissionFile(path, keys, folder, action, label) {
+function syncPermissionFile(path, keys, folder, action, label, previousFolder) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const lock = path + '.ai-setting-permissions.lock';
   try {
@@ -67,16 +73,16 @@ function syncPermissionFile(path, keys, folder, action, label) {
     throw new Error(`다른 Antigravity 권한 동기화가 진행 중입니다. 잠금을 확인한 뒤 다시 실행하세요 (${lock}).`, { cause: error });
   }
   try {
-    return updatePermission(path, keys, folder, action, label);
+    return updatePermission(path, keys, folder, action, label, previousFolder);
   } finally {
     rmdirSync(lock);
   }
 }
 
-export function* syncAntigravityFolderPermission(gemini, folder, action, label) {
+export function* syncAntigravityFolderPermission(gemini, folder, action, label, { previousFolder } = {}) {
   const cliDirectory = join(gemini, 'antigravity-cli');
-  yield syncPermissionFile(join(gemini, 'config', 'config.json'), ['userSettings', 'globalPermissionGrants'], folder, action, label);
+  yield syncPermissionFile(join(gemini, 'config', 'config.json'), ['userSettings', 'globalPermissionGrants'], folder, action, label, previousFolder);
   if (existsSync(cliDirectory)) {
-    yield syncPermissionFile(join(cliDirectory, 'settings.json'), ['permissions'], folder, action, label);
+    yield syncPermissionFile(join(cliDirectory, 'settings.json'), ['permissions'], folder, action, label, previousFolder);
   }
 }

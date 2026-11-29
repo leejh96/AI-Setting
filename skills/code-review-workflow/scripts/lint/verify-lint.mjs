@@ -23,10 +23,12 @@ function fixture(t, initialFiles) {
     writeFileSync(path, text);
   };
   for (const [file, text] of Object.entries(initialFiles)) write(file, text);
-  const run = (...paths) => spawnSync(process.execPath, [runner, project, ...paths], {
+  const invoke = (options, paths) => spawnSync(process.execPath, [runner, ...options, project, ...paths], {
     cwd: parent, encoding: 'utf8', windowsHide: true, timeout: 20_000,
   });
-  return { parent, project, run, write };
+  const run = (...paths) => invoke([], paths);
+  const runReview = (...paths) => invoke(['--review'], paths);
+  return { parent, project, run, runReview, write };
 }
 
 const comparison = 'export function compare(value) { value++; return value == 2; }';
@@ -56,6 +58,30 @@ test('가까운 프로젝트 설정의 추가 규칙과 파일별 예외를 합�
   assert.equal((result.stdout.match(/\beqeqeq\b/g) ?? []).length, 1);
   assert.equal((result.stdout.match(/\bno-plusplus\b/g) ?? []).length, 1);
   assert.match(result.stdout, /ignored.js[\s\S]*File ignored/);
+});
+
+test('리뷰 모드는 파일 위치별로 프로젝트 설정과 전역 기본값 중 하나만 적용한다', t => {
+  const source = 'export const mapped = [1, 2].map(value => { if (value > 1) return value; });';
+  const f = fixture(t, {
+    'fallback.js': source,
+    'project/sample.js': source,
+    'project/eslint.config.mjs': "export default [{ rules: { 'no-magic-numbers': 'error' } }];",
+  });
+  const project = f.runReview('project/sample.js');
+  assert.equal(project.status, 1, project.stderr || project.stdout);
+  assert.match(project.stdout, /no-magic-numbers/);
+  assert.doesNotMatch(project.stdout, /array-callback-return/);
+
+  const mixed = f.runReview('fallback.js', 'project/sample.js');
+  assert.equal(mixed.status, 1, mixed.stderr || mixed.stdout);
+  assert.equal((mixed.stdout.match(/array-callback-return/g) ?? []).length, 1);
+  assert.match(mixed.stdout, /fallback\.js[\s\S]*array-callback-return/);
+  assert.match(mixed.stdout, /ESLint 규칙 \(1개 파일\): 전역/);
+
+  const combined = f.run('project/sample.js');
+  assert.equal(combined.status, 1, combined.stderr || combined.stdout);
+  assert.match(combined.stdout, /array-callback-return/);
+  assert.match(combined.stdout, /no-magic-numbers/);
 });
 
 test('별도 설정 없이 모든 JS 확장자에서 처리되지 않은 Promise를 검사한다', t => {

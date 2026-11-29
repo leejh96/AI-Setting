@@ -232,9 +232,11 @@ async function lintGroup(options, baseConfig, files, project, findJavascriptProj
   return failed;
 }
 
-async function main([projectPath, ...input]) {
+async function main(args) {
+  const review = args[0] === '--review';
+  const [projectPath, ...input] = review ? args.slice(1) : args;
   if (!projectPath || !input.length) {
-    throw new Error('사용법: node lint.mjs <프로젝트 폴더> <JS·TS 파일> [...]');
+    throw new Error('사용법: node lint.mjs [--review] <프로젝트 폴더> <JS·TS 파일> [...]');
   }
   const requestedProject = resolve(projectPath);
   const project = realpathSync(requestedProject);
@@ -274,7 +276,9 @@ async function main([projectPath, ...input]) {
   for (const [config, targets] of groups) {
     const cwd = config ? dirname(config) : project;
     const options = { cwd, overrideConfigFile: config ?? true, globInputPaths: false };
-    if (await lintGroup(options, lintConfig, targets, project, findJavascriptProject, results)) failed = true;
+    const rules = review && config ? [] : lintConfig;
+    if (review) console.log(`ESLint 규칙 (${targets.length}개 파일): ${config ?? '전역'}`);
+    if (await lintGroup(options, rules, targets, project, findJavascriptProject, results)) failed = true;
   }
   const formatted = await (await discover.loadFormatter('stylish')).format(results);
   if (formatted) process.stdout.write(formatted);

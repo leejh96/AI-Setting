@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
@@ -10,9 +10,12 @@ import { checkLintRuntime } from './check-install-runtime.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const checker = join(repo, 'scripts', 'check-install.mjs');
+const workflow = join('skills', 'code-review-workflow');
+const lint = join(workflow, 'scripts', 'lint');
+const syncWorkflow = join(repo, 'scripts', 'sync-code-review-workflow.mjs');
 const lintFiles = ['eslint.config.mjs', 'lint.mjs', 'package.json', 'package-lock.json'];
 
-for (const hook of ['code-quality-review', 'command-guard', 'prompt-secret-checker']) {
+for (const hook of ['command-guard', 'prompt-secret-checker']) {
   test(`${hook} 설치 안내는 복사 실패 뒤 다음 단계로 넘어가지 않는다`, () => {
     const windows = process.platform === 'win32';
     const file = windows ? 'README.windows.md' : 'README.macos.md';
@@ -68,7 +71,7 @@ test('Git 설치 점검은 다른 작업 트리의 설정을 배제하고 현재
     git('-C', dir, 'init', '--quiet');
   }
   for (const path of ['scripts/check-install.mjs', 'scripts/check-install-runtime.mjs', 'scripts/install-file.mjs',
-    'hooks/command-guard/shell-commands.mjs', 'hooks/code-quality-review/review-request.mjs', 'hooks/commit-secret-checker']) {
+    'hooks/command-guard/shell-commands.mjs', 'hooks/commit-secret-checker']) {
     const destination = join(current, path);
     mkdirSync(dirname(destination), { recursive: true });
     cpSync(join(repo, path), destination, { recursive: true });
@@ -91,8 +94,8 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const codex = join(home, 'codex home');
   const gemini = join(home, '.gemini', 'config');
-  const codexLint = join(codex, 'lints');
-  const antigravityLint = join(home, '.gemini', 'lints');
+  const codexLint = join(codex, lint);
+  const antigravityLint = join(gemini, lint);
   const commit = join(home, 'commit hook');
   const scanner = join(home, process.platform === 'win32' ? 'gitleaks.exe' : 'gitleaks');
   writeFileSync(scanner, '', { mode: 0o700 });
@@ -106,32 +109,20 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   const git = run('git', ['config', '--global', 'core.hooksPath', commit]);
   assert.equal(git.status, 0, git.stderr);
   cpSync(join(repo, 'hooks', 'commit-secret-checker'), commit, { recursive: true });
-  for (const destination of [codexLint, antigravityLint]) {
-    mkdirSync(destination, { recursive: true });
-    for (const file of lintFiles) cpSync(join(repo, 'lints', file), join(destination, file));
-  }
-
   for (const [base, adapter, guide] of [[codex, 'codex', join(codex, 'AGENTS.md')],
     [gemini, 'gemini', join(home, '.gemini', 'GEMINI.md')]]) {
     mkdirSync(base, { recursive: true });
     cpSync(join(repo, 'global', 'AGENTS.md'), guide);
     cpSync(join(repo, 'skills'), join(base, 'skills'), {
       recursive: true,
-      filter: path => adapter === 'codex' || path !== join(repo, 'skills', 'antigravity-worker'),
+      filter: path => path !== join(repo, workflow)
+        && (adapter === 'codex' || path !== join(repo, 'skills', 'antigravity-worker')),
     });
     const config = adapter === 'codex' ? { hooks: {} } : {};
-    for (const [folder, entry] of [['prompt-secret-checker', 'secret-checker'],
-      ['code-quality-review', 'code-quality-review'], ['command-guard', 'command-guard']]) {
+    for (const [folder, entry] of [['prompt-secret-checker', 'secret-checker'], ['command-guard', 'command-guard']]) {
       const destination = join(base, 'hooks', folder);
-      cpSync(join(repo, 'hooks', folder), destination, { recursive: true });
-      if (adapter === 'gemini' && folder === 'code-quality-review') {
-        rmSync(join(destination, 'REVIEW.md'));
-        const ruleResult = run(process.execPath, [
-          join(repo, 'hooks', folder, adapter, `${adapter}-${entry}.mjs`),
-          '--write-rule', join(base, 'rules', 'code-quality-review.md'),
-        ]);
-        assert.equal(ruleResult.status, 0, ruleResult.stderr);
-      }
+      const source = join(repo, 'hooks', folder);
+      cpSync(source, destination, { recursive: true });
       const result = run(process.execPath, [join(destination, adapter, `${adapter}-${entry}.mjs`), '--print-config']);
       assert.equal(result.status, 0, result.stderr);
       const generated = JSON.parse(result.stdout);
@@ -142,15 +133,24 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
     writeFileSync(join(base, 'hooks.json'), JSON.stringify(config));
   }
 
+  const synced = run(process.execPath, [syncWorkflow]);
+  assert.equal(synced.status, 0, synced.stdout + synced.stderr);
   const healthy = scan();
   assert.equal(healthy.status, 0, healthy.stdout + healthy.stderr);
-  for (const file of lintFiles) {
-    assert.ok(healthy.stdout.includes(`일치  Codex 전역 린트 ${file}`));
-    assert.ok(healthy.stdout.includes(`일치  Antigravity 전역 린트 ${file}`));
+  const reviewStages = ['scope', 'behavior', 'code-quality', 'security', 'compatibility', 'verification'];
+  for (const base of [codex, gemini]) {
+    for (const stage of reviewStages) {
+      const path = join(workflow, 'references', stage + '.md');
+      assert.deepEqual(readFileSync(join(base, path)), readFileSync(join(repo, path)));
+    }
+    for (const file of lintFiles) assert.deepEqual(readFileSync(join(base, lint, file)), readFileSync(join(repo, lint, file)));
+    assert.equal(existsSync(join(base, lint, 'verify-lint.mjs')), false);
   }
+  assert.ok(healthy.stdout.includes(`일치  Codex ${workflow}`));
+  assert.ok(healthy.stdout.includes(`일치  Antigravity ${workflow}`));
   assert.match(healthy.stdout, /Antigravity 훅 신뢰/);
   assert.ok(healthy.stdout.includes(`일치  Antigravity ${join('skills', 'task-lessons')}`));
-  assert.match(healthy.stdout, /Antigravity rules\/code-quality-review\.md/);
+  assert.doesNotMatch(healthy.stdout, /이전 검토 훅·린트 정리/);
   assert.match(healthy.stdout, /Git 전역 pre-commit/);
   assert.doesNotMatch(healthy.stdout, /규칙 위반 TS|읽기·쓰기·삭제/);
 
@@ -201,7 +201,7 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   // The fixture intentionally has no lint dependencies.
   const runtime = scan('--runtime', 'codex');
   assert.equal(runtime.status, 1, runtime.stdout);
-  assert.match(runtime.stdout, /확인 필요 {2}Codex 전역 린트 실행/);
+  assert.match(runtime.stdout, /확인 필요 {2}Codex 워크플로우 린트 실행/);
   assert.match(runtime.stdout, /일치 {2}Codex compare-changes\/artifacts 읽기·쓰기·삭제/);
   assert.match(runtime.stdout, /일치 {2}Codex task-lessons 교훈 폴더 읽기·쓰기·삭제/);
   assert.doesNotMatch(runtime.stdout, /Antigravity|Git 전역/);
@@ -230,31 +230,37 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   rmSync(join(antigravityLint, 'lint.mjs'));
   const lintDrift = scan();
   assert.equal(lintDrift.status, 1, lintDrift.stdout);
-  assert.match(lintDrift.stdout, /확인 필요 {2}Codex 전역 린트 eslint\.config\.mjs\r?\n {2}- eslint\.config\.mjs 내용 불일치/);
-  assert.match(lintDrift.stdout, /확인 필요 {2}Antigravity 전역 린트 lint\.mjs\r?\n {2}- lint\.mjs 누락/);
-  cpSync(join(repo, 'lints', 'eslint.config.mjs'), join(codexLint, 'eslint.config.mjs'));
-  cpSync(join(repo, 'lints', 'lint.mjs'), join(antigravityLint, 'lint.mjs'));
-
-  const geminiRulePath = join(gemini, 'rules', 'code-quality-review.md');
-  writeFileSync(geminiRulePath, '---\ntrigger: always_on\ndescription: "wrong"\n---\n\nchanged body\n');
-  const ruleDrift = scan('antigravity');
-  assert.equal(ruleDrift.status, 1, ruleDrift.stdout);
-  assert.match(ruleDrift.stdout, /frontmatter\(trigger: model_decision, description\) 누락 또는 불일치/);
-  assert.match(ruleDrift.stdout, /code-quality-review\.md 본문 내용 불일치/);
-  assert.doesNotMatch(ruleDrift.stdout, /Codex|Git 전역/);
-
-  rmSync(geminiRulePath);
-  const missingRule = scan('antigravity');
-  assert.equal(missingRule.status, 1, missingRule.stdout);
-  assert.match(missingRule.stdout, /code-quality-review\.md 누락/);
+  assert.match(lintDrift.stdout, /확인 필요 {2}Codex skills[/\\]code-review-workflow\r?\n {2}- code-review-workflow\/scripts\/lint\/eslint\.config\.mjs 내용 불일치/);
+  assert.match(lintDrift.stdout, /확인 필요 {2}Antigravity skills[/\\]code-review-workflow\r?\n {2}- code-review-workflow\/scripts\/lint\/lint\.mjs 누락/);
+  cpSync(join(repo, lint, 'eslint.config.mjs'), join(codexLint, 'eslint.config.mjs'));
+  cpSync(join(repo, lint, 'lint.mjs'), join(antigravityLint, 'lint.mjs'));
 
   const codexConfig = join(codex, 'hooks.json');
   const config = JSON.parse(readFileSync(codexConfig, 'utf8'));
+  const geminiConfig = join(gemini, 'hooks.json');
+  const geminiBefore = JSON.parse(readFileSync(geminiConfig, 'utf8'));
+  for (const [adapter, base, file, original] of [
+    ['codex', codex, codexConfig, config], ['gemini', gemini, geminiConfig, geminiBefore],
+  ]) {
+    const handler = { type: 'command', command: `node ${adapter}-code-quality-review.mjs` };
+    const updated = adapter === 'codex' ? { hooks: { ...original.hooks, Stop: [{ hooks: [handler] }] } }
+      : { ...original, 'ai-setting-code-quality-review': { Stop: [handler] } };
+    writeFileSync(file, JSON.stringify(updated));
+    const dir = join(base, 'hooks', 'code-quality-review');
+    mkdirSync(dir, { recursive: true });
+    const legacyCheck = scan(adapter === 'codex' ? 'codex' : 'antigravity');
+    assert.equal(legacyCheck.status, 1, legacyCheck.stdout);
+    assert.match(legacyCheck.stdout, /퇴역한 품질 검토 훅 등록 남아 있음/);
+    assert.match(legacyCheck.stdout, /퇴역한 설치 경로 남아 있음/);
+    writeFileSync(file, JSON.stringify(original));
+    rmdirSync(dir);
+  }
+
   const guard = config.hooks.PreToolUse[0];
   guard.matcher = '^OtherTool$';
   guard.hooks[0].enabled = false;
   config.hooks.PreToolUse.push(guard);
-  delete config.hooks.Stop;
+  delete config.hooks.UserPromptSubmit;
   writeFileSync(codexConfig, JSON.stringify(config));
   writeFileSync(join(codex, 'hooks', 'command-guard', 'command-guard.mjs'), 'fixture difference');
   const drift = scan('codex');
@@ -283,7 +289,8 @@ test('런타임 린트 점검은 두 예제의 종료 코드와 실제 규칙 �
     writeFileSync(runner, `
       import { readFileSync, writeFileSync } from 'node:fs';
       import { join } from 'node:path';
-      const [project, file] = process.argv.slice(2);
+      const [mode, project, file] = process.argv.slice(2);
+      if (mode !== '--review') process.exit(2);
       writeFileSync(${JSON.stringify(trace)}, project);
       const config = JSON.parse(readFileSync(join(project, 'tsconfig.json'), 'utf8'));
       const source = readFileSync(join(project, file), 'utf8');

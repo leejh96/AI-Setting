@@ -55,8 +55,8 @@ jobs:
       - name: Run regression tests
         run: |
           gitleaks version
-          node --test --test-concurrency=1
+          node --test --test-concurrency=1 "hooks/**/*.test.mjs" "scripts/**/*.test.mjs" "skills/**/*.test.mjs" "archive/antigravity-worker/**/*.test.mjs"
       - name: Install lint test dependencies
-        run: npm --prefix lints ci --ignore-scripts --no-audit --no-fund
+        run: npm --prefix skills/code-review-workflow/scripts/lint ci --ignore-scripts --no-audit --no-fund
       - name: Run lint tests
-        run: npm --prefix lints test
+        run: npm --prefix skills/code-review-workflow/scripts/lint test

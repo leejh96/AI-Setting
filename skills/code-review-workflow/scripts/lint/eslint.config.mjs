@@ -65,6 +65,9 @@ const baseConfig = [
     rules: {
       eqeqeq: ['error', 'always'],
       'no-self-compare': 'error',
+      'no-console': 'error',
+      'array-callback-return': 'error',
+      'no-promise-executor-return': 'error',
     },
   },
   {

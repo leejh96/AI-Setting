@@ -14,12 +14,13 @@ ai-setting/
 ├── hooks/
 │   ├── prompt-secret-checker/  # 사용자 입력 검사와 OS별 README
 │   ├── commit-secret-checker/  # Git 커밋 검사와 OS별 README
-│   ├── code-quality-review/    # Codex·Gemini 품질 검토와 OS별 README
 │   └── command-guard/          # 위험한 터미널 명령 검사와 OS별 README
-├── lints/        # 두 Stop 훅이 함께 사용하는 전역 ESLint 실행기와 설정
 ├── skills/
 │   ├── agents-md-editor/   # AGENTS.md 최적화와 전후 비교
 │   ├── decision-table/    # 업무 분기를 표로 정리하고 구현·테스트에 연결
+│   ├── code-review-workflow/ # 완료 전 검토와 린트 실행기
+│   ├── implementation-choice/ # 기존 계약을 근거로 구현 방식 선택
+│   ├── feature-audit/ # 구현된 기능 전체의 보안·성능·비용 감사
 │   ├── dev-checklist/         # 보류·병행·다단계 개발의 상태와 완료 조건 추적
 │   ├── compare-changes/       # 수정 전 자료 확보와 변경 전후 비교
 │   ├── bug-diagnosis/  # 불명확·반복 실패의 원인 분리와 최소 수정
@@ -41,12 +42,12 @@ ai-setting/
 | --- | --- |
 | `global/AGENTS.md` | 항상 적용할 협업·권한·작업 보존·요구사항 확인·완료·응답 원칙 |
 | `skills/*/SKILL.md` | 작업에 맞춰 선택할 조건과 해당 작업의 전문 절차 |
-| `hooks/code-quality-review/REVIEW.md` | 파일 변경 후 산출물·품질 점검, 수정·재검토와 종료 판정 |
+| `skills/code-review-workflow/` | 검토 순서, 수정 후 재검토, 마지막 린트 |
 | 시크릿 검사 훅 | 사용자 입력과 Git 커밋이라는 각 경계의 자동 검사·차단 또는 경고 |
 
 전역지침에 특정 스킬을 확인·호출하라는 목록을 두지 않습니다. 자동 선택을 허용한 스킬은 각 `SKILL.md`의 `name`·`description`에 담긴 적용 조건을 따릅니다. 명시 호출 전용 스킬은 사용자가 직접 지정할 때 적용합니다. 자동 선택 허용은 매 요청에서의 선택이나 올바른 수행을 보장하지 않습니다.
 
-전역지침의 구현·작업 보존 원칙은 스킬 선택이나 훅 실행 여부와 관계없이 유지합니다. 스킬은 작업별 실행 방법을, 품질 검토 훅은 변경 결과의 점검 방법을 다룹니다. 독립 배포에 필요한 적용 범위·권한 경계는 각 구성요소에도 짧게 유지합니다.
+전역지침의 구현·작업 보존 원칙은 스킬 선택이나 훅 실행 여부와 관계없이 유지합니다. 스킬은 작업별 실행 방법과 변경 결과의 점검 방법을 다룹니다. 독립 배포에 필요한 적용 범위·권한 경계는 각 구성요소에도 짧게 유지합니다.
 
 ## 스킬과 적용 조건
 
@@ -60,6 +61,9 @@ ai-setting/
 | [korean-writing](skills/korean-writing/SKILL.md) | 한국어 메일·보고서·공지·기획서 등 업무 문서 작성·퇴고 | 독자와 목적에 맞는 말투, 번역투 점검, 사실·약속·불확실성 대조 |
 | [task-lessons](skills/task-lessons/SKILL.md) | 반복 실패나 뜻밖의 제약 등으로 이전 교훈이 다음 행동을 바꿀 때 | 프로젝트별 교훈 조회·기록·갱신·폐기 |
 | [decision-table](skills/decision-table/SKILL.md) | 결과가 갈리는 분기가 2개 이상인 백엔드 API·비즈니스 로직 | 조건·결과·부수효과의 결정 테이블을 구현·테스트에 연결 |
+| [implementation-choice](skills/implementation-choice/SKILL.md) | 새 기능이나 구조 변경의 구현 방식을 선택할 때 | 기존 호출부와 계약을 확인하고 가능한 방식과 결론이 달라지는 조건 비교 |
+| [code-review-workflow](skills/code-review-workflow/SKILL.md) | 코드 변경의 완료 전 검토 | 동작·품질·보안·호환성·테스트를 점검하고 마지막에 린트 |
+| [feature-audit](skills/feature-audit/SKILL.md) | 구현된 기능 전체의 보안, 성능 또는 비용 감사 요청 | 진입점에서 후속 처리까지 따라가며 영향과 근거를 확인하고 개선 우선순위 제시 |
 | [tech-research](skills/tech-research/SKILL.md) | 공식 근거·기술 선택·호환성·상충하는 기술 주장 조사 | 관련 코드와 공식 원문·버전 대조, 사실·추론·실행 확인 구분 |
 | [antigravity-worker](skills/antigravity-worker/SKILL.md) | Codex에서 Antigravity 워커를 ACP로 실행 | 같은 ACP 세션 재개, 작업별 모델·추론 수준 선택, 슬래시 명령 조회 |
 
@@ -82,7 +86,7 @@ ai-setting/
 
 `task-lessons`는 저장소 루트에서 `node scripts/sync-task-lessons.mjs`로 두 도구에 동기화합니다. 한 도구만 갱신하려면 `codex` 또는 `antigravity`를 전달합니다. 각 도구는 자기 스킬 설치본의 `lessons/`를 사용합니다. 동기화는 Codex의 기존 교훈을 새 기본 경로에 한 번 복사하고, 구버전 경로의 원본을 보존합니다. Codex에는 `workspace-write` 쓰기 경로를, Antigravity에는 앱 및 설치된 CLI의 폴더 읽기·쓰기 권한을 등록합니다. macOS와 Windows 모두 Node.js로 경로를 계산하며, 기존 PowerShell 실행 파일은 동기화 시 복구용 사본으로 옮깁니다. [저장 경로와 교훈 관리](skills/task-lessons/references/storage.md)
 
-저장소의 스킬 폴더 전체를 각 설치 위치에 직접 복사하며 심볼릭 링크는 사용하지 않습니다. 교체 전에는 설치본의 별도 수정 여부를 대조하고 기존 파일 전체를 복구할 수 있게 백업합니다. 원본 수정이나 Git pull만으로 설치본은 갱신되지 않으므로 다시 복사하고 새 세션에서 반영을 확인합니다.
+저장소의 스킬 배포 파일을 각 설치 위치에 직접 복사합니다. 전용 동기화 명령이 있는 스킬은 해당 명령을 사용합니다. 교체 전에는 설치본의 별도 수정 여부를 대조하고 기존 파일 전체를 복구할 수 있게 백업합니다. 원본 수정이나 Git pull만으로 설치본은 갱신되지 않으므로 다시 복사하고 새 세션에서 반영을 확인합니다.
 
 `compare-changes`는 저장소 루트에서 `node scripts/sync-compare-changes.mjs`로 두 도구에 동기화합니다. 한 도구만 갱신하려면 `codex` 또는 `antigravity`를 인자로 전달합니다. 기존 `artifacts/` 폴더와 자료를 보존하고, 폴더가 없으면 만들며, 기존 파일을 갱신할 때는 변경 전 백업 경로를 출력합니다.
 
@@ -97,9 +101,13 @@ ai-setting/
 
 예를 들어 “이 프로젝트 지침의 중복을 정리해줘”, “이 테스트가 계속 실패하는 원인을 찾고 수정해줘”, “이 라이브러리 조합이 공식 지원되는지 조사해줘”처럼 요청합니다. 명시적으로 지정하려면 Codex의 `$agents-md-editor 이 프로젝트 지침을 최적화해줘`처럼 호출할 수 있습니다. 실제 수정·설치·다른 도구로의 동기화는 각각 요청 범위를 따릅니다.
 
-## 프로젝트 린트 설정
+## 코드 검토와 린트
 
-두 Stop 훅은 JavaScript와 TypeScript 변경을 전역 ESLint로 검토합니다. 프로젝트별 규칙·예외·타입 검사 범위는 [린트 설정 안내](lints/README.md)를 따릅니다.
+`code-review-workflow`는 범위·산출물, 동작, 코드 품질, 보안, 호환성, 실행 검증 순서로 각 단계의 문서를 읽습니다. 실행 검증에서는 테스트 후 마지막에 린트를 실행합니다. 문제를 고치면 동작 검토부터 다시 시작하고, 최종 변경에서 필수 검사가 모두 통과하면 완료로 보고합니다. 린트는 프로젝트 규칙을 우선 적용하고 별도 규칙이 없는 JS·TS에는 스킬에 포함된 전역 규칙을 적용합니다. [린트 규칙과 예외](skills/code-review-workflow/references/lint.md)
+
+저장소 루트에서 `node scripts/sync-code-review-workflow.mjs`를 실행해 스킬·단계별 문서·린트 실행기를 두 도구에 복사합니다. 한 도구만 설치하려면 `codex` 또는 `antigravity`를 인자로 전달합니다. Antigravity 설치는 스킬의 린트 폴더 읽기 권한도 등록합니다.
+
+설치 명령이 출력한 린트 폴더에서 `npm ci --ignore-scripts --no-audit --no-fund`를 실행합니다. Codex 린트 폴더는 `$CODEX_HOME/skills/code-review-workflow/scripts/lint/`이고 기본 홈은 `~/.codex`입니다. Antigravity는 `~/.gemini/config/skills/code-review-workflow/scripts/lint/`를 사용합니다.
 
 ## Codex·Antigravity 사용자 입력의 시크릿 검사
 
@@ -117,12 +125,6 @@ Codex·Antigravity·직접 터미널 실행에 같은 검사가 적용되며, �
 `git add && git commit`을 그대로 실행할 수 있고, 시크릿 후보가 있거나 검사를 완료하지 못하면 커밋을 차단합니다.
 전역 등록과 검사 범위는 [커밋 검사 훅 안내](hooks/commit-secret-checker/README.md)를 확인하세요.
 
-## Codex·Gemini 완료 전 코드 품질 검토
-
-Codex와 Gemini/Antigravity에서 코드 수정 후 요구사항 충족, AI 슬롭, 과잉 설계와 중복 구현을 검토하는 `Stop` 훅을 제공합니다. 문제가 발견되면 수정·검증 후 새 회차에서 다시 검토하며, 수정 없는 검토에서 미해결 문제가 없을 때 종료합니다. 답변·승인 필요나 실행 불가 상황은 사유를 보고하고 멈춥니다.
-기본 구현 원칙은 `global/AGENTS.md`에 유지하고 상세 점검 절차는 훅의 `REVIEW.md`에서 관리합니다.
-동작 범위, 추가 continuation과 사용량, 설치·신뢰 등록·검증은 [코드 품질 검토 훅 안내](hooks/code-quality-review/README.md)를 확인하세요.
-
 ## Codex·Antigravity 터미널 명령 검사
 
 Codex와 Antigravity의 `PreToolUse`에서 강제 푸시, Git 훅 우회, 재귀 파일 삭제와 권한 완화 등 위험 명령을 차단하고 그 이유를 표시합니다.
@@ -133,7 +135,7 @@ Codex와 Antigravity의 `PreToolUse`에서 강제 푸시, Git 훅 우회, 재귀
 
 훅 실행 코드는 저장소를 직접 참조하지 않고 각 도구의 사용자 디렉터리에 복사합니다. Codex는 `~/.codex/hooks/<훅 이름>/`, Antigravity는 `~/.gemini/config/hooks/<훅 이름>/`를 사용합니다. `CODEX_HOME`을 별도로 지정한 Codex는 설치 경로와 등록 파일 `hooks.json` 모두 해당 홈을 기준으로 합니다.
 
-각 훅의 운영체제별 안내에 따라 필요한 공통 파일과 해당 도구 어댑터를 같은 상대 경로 구조로 복사한 뒤, 설치본의 `--print-config`를 실행합니다. 기존 등록을 해당 명령으로 갱신하고 다른 훅·활성화 상태를 보존합니다. 심볼릭 링크는 사용하지 않으며 테스트·개발 문서는 런타임 설치에서 제외합니다. `code-quality-review`의 `REVIEW.md`는 Codex 훅 폴더에 복사하고, Antigravity에서는 훅 폴더 접근 제한을 피하기 위해 `~/.gemini/config/rules/code-quality-review.md`에 `trigger: model_decision` 규칙 파일로 생성합니다.
+각 훅의 운영체제별 안내에 따라 필요한 공통 파일과 해당 도구 어댑터를 같은 상대 경로 구조로 복사한 뒤, 설치본의 `--print-config`를 실행합니다. 기존 등록을 해당 명령으로 갱신하고 다른 훅·활성화 상태를 보존합니다. 심볼릭 링크는 사용하지 않으며 테스트·개발 문서는 런타임 설치에서 제외합니다.
 
 Codex 데스크톱 설정 목록의 번호형 제목은 앱이 정합니다. 실행 중이나 CLI의 `/hooks`에서는 `statusMessage`로 훅의 역할을 확인할 수 있습니다. Antigravity 설정에서는 역할별 그룹 키로 구분합니다.
 
@@ -156,14 +158,13 @@ cd ai-setting
 | --- | --- | --- |
 | 프롬프트 시크릿 검사 | [설정 안내](hooks/prompt-secret-checker/README.macos.md) | [설정 안내](hooks/prompt-secret-checker/README.windows.md) |
 | Git 커밋 시크릿 검사 | [설정 안내](hooks/commit-secret-checker/README.macos.md) | [설정 안내](hooks/commit-secret-checker/README.windows.md) |
-| 코드 품질 검토 | [설정 안내](hooks/code-quality-review/README.macos.md) | [설정 안내](hooks/code-quality-review/README.windows.md) |
 | 위험한 터미널 명령 검사 | [설정 안내](hooks/command-guard/README.macos.md) | [설정 안내](hooks/command-guard/README.windows.md) |
 
-전역 지침과 훅은 위 설치 절차를 따릅니다. `compare-changes`와 `task-lessons`는 각각 전용 명령으로 동기화합니다.
+전역 지침과 훅은 위 설치 절차를 따릅니다. `code-review-workflow`, `compare-changes`, `task-lessons`는 위의 전용 명령으로 동기화합니다.
 
 ## 설치 상태 점검
 
-저장소 루트에서 `node scripts/check-install.mjs`를 실행하면 전역 지침·스킬·훅, 도구별 전역 ESLint 설치본, Antigravity 품질 검토 규칙 파일(`rules/code-quality-review.md`)을 원본과 비교합니다. Codex·Antigravity의 전역 `hooks.json` 등록과 실행 경로, Git 전역 `pre-commit` 경로도 확인합니다. `codex`, `antigravity`, `git` 중 하나를 인자로 전달하면 해당 대상만 점검합니다.
+저장소 루트에서 `node scripts/check-install.mjs`를 실행하면 전역 지침·스킬과 스킬에 포함된 린트 실행기, 사용 중인 훅을 원본과 비교합니다. Codex·Antigravity의 전역 `hooks.json` 등록과 실행 경로, Git 전역 `pre-commit` 경로도 확인합니다. `codex`, `antigravity`, `git` 중 하나를 인자로 전달하면 해당 대상만 점검합니다.
 
 누락·불일치·중복·비활성화 또는 폐기된 실행 경로가 발견되면 종료 코드 `1`을 반환합니다. 폐기 경로 검사는 이 저장소에서 교체한 스크립트와 이전 워커 이름, 해당 도구에서 제외되는 스킬을 확인합니다. 훅의 신뢰 등록과 새 세션에서의 실행 여부는 앱에서 확인합니다.
 
@@ -179,7 +180,9 @@ cd ai-setting
 Node.js와 Gitleaks를 준비한 뒤 저장소 루트에서 실행합니다.
 
 ```sh
-node --test --test-concurrency=1
+node --test --test-concurrency=1 "hooks/**/*.test.mjs" "scripts/**/*.test.mjs" "skills/**/*.test.mjs" "archive/antigravity-worker/**/*.test.mjs"
+npm --prefix skills/code-review-workflow/scripts/lint ci --ignore-scripts --no-audit --no-fund
+npm --prefix skills/code-review-workflow/scripts/lint test
 ```
 
 GitHub Actions는 PR, `master` 푸시, 수동 실행에서 같은 명령을 macOS와 Windows에서 실행합니다. 두 러너는 Node.js `26.13.0`과 Gitleaks `8.30.1`을 사용합니다.

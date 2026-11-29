@@ -7,7 +7,7 @@ import process from 'node:process';
 
 function runLint(runner, project, file, expectViolation) {
   const label = expectViolation ? 'TypeScript 위반 예제' : 'JavaScript 정상 예제';
-  const result = spawnSync(process.execPath, [runner, project, file], {
+  const result = spawnSync(process.execPath, [runner, '--review', project, file], {
     cwd: project, env: { ...process.env, FORCE_COLOR: '0' }, encoding: 'utf8',
     windowsHide: true, timeout: 20_000, killSignal: 'SIGKILL',
     stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024,
