@@ -24,10 +24,9 @@ ai-setting/
 │   ├── dev-checklist/         # 보류·병행·다단계 개발의 상태와 완료 조건 추적
 │   ├── compare-changes/       # 수정 전 자료 확보와 변경 전후 비교
 │   ├── bug-diagnosis/  # 불명확·반복 실패의 원인 분리와 최소 수정
-│   ├── explain-code-decisions/ # 기존 구현을 선택한 이유 조사
 │   ├── korean-writing/  # 한국어 업무 문서 작성·퇴고
 │   ├── task-lessons/   # 재사용할 작업 교훈의 조회·기록·정리
-│   ├── tech-research/    # 공식 근거와 적용 조건을 대조하는 기술 조사
+│   ├── tech-research/    # 기술, 기존 코드베이스와 구현 결정의 배경 조사
 │   └── antigravity-worker/ # ACP 세션으로 위임
 ├── archive/
 │   └── antigravity-worker/ # 기존 터미널 버전 보관
@@ -57,14 +56,13 @@ ai-setting/
 | [dev-checklist](skills/dev-checklist/SKILL.md) | 보류·병행 작업 또는 항목별 구현·검증 상태가 갈리는 다단계 개발 | 작업별 상태(`대기`·`진행 중`·`완료`·`보류`)와 완료 조건·검증 추적, 압축 후 상태 복원 |
 | [compare-changes](skills/compare-changes/SKILL.md) | 전후 비교 요청, 화면 배치·스타일·조작 흐름·조건별 처리 결과 변경, 처리 순서나 측정값 비교가 필요한 구조·성능 변경 | 수정 전 자료 확보, 같은 조건에서 전후 비교, 스크린샷·표 등 변경에 맞는 형식 선택 |
 | [bug-diagnosis](skills/bug-diagnosis/SKILL.md) | 원인이 불명확하거나 수정 후 반복되는 실패 | 가설을 구별할 증거 수집, 최소 수정, 원래 실패 경로 검증 |
-| [explain-code-decisions](skills/explain-code-decisions/SKILL.md) | 기존 구현·설정·예외를 왜 그렇게 정했는지 묻는 경우 | 현재 코드와 커밋·PR 기록을 대조해 당시 선택 이유와 지금도 유효한 제약을 설명 |
 | [korean-writing](skills/korean-writing/SKILL.md) | 한국어 메일·보고서·공지·기획서 등 업무 문서 작성·퇴고 | 독자와 목적에 맞는 말투, 번역투 점검, 사실·약속·불확실성 대조 |
 | [task-lessons](skills/task-lessons/SKILL.md) | 반복 실패나 뜻밖의 제약 등으로 이전 교훈이 다음 행동을 바꿀 때 | 프로젝트별 교훈 조회·기록·갱신·폐기 |
 | [decision-table](skills/decision-table/SKILL.md) | 결과가 갈리는 분기가 2개 이상인 백엔드 API·비즈니스 로직 | 조건·결과·부수효과의 결정 테이블을 구현·테스트에 연결 |
 | [implementation-choice](skills/implementation-choice/SKILL.md) | 새 기능이나 구조 변경의 구현 방식을 선택할 때 | 기존 호출부와 계약을 확인하고 가능한 방식과 결론이 달라지는 조건 비교 |
 | [code-review-workflow](skills/code-review-workflow/SKILL.md) | 코드 변경의 완료 전 검토 | 동작·품질·보안·호환성·테스트를 점검하고 마지막에 린트 |
 | [feature-audit](skills/feature-audit/SKILL.md) | 구현된 기능 전체의 보안, 성능 또는 비용 감사 요청 | 진입점에서 후속 처리까지 따라가며 영향과 근거를 확인하고 개선 우선순위 제시 |
-| [tech-research](skills/tech-research/SKILL.md) | 공식 근거·기술 선택·호환성·상충하는 기술 주장 조사 | 관련 코드와 공식 원문·버전 대조, 사실·추론·실행 확인 구분 |
+| [tech-research](skills/tech-research/SKILL.md) | 기술의 동작·지원·호환성, 기존 코드베이스, 구현 결정의 배경 조사 | 공식 자료, 코드·테스트, 커밋·PR·설계 기록에서 확인된 사실과 추론을 구분 |
 | [antigravity-worker](skills/antigravity-worker/SKILL.md) | Codex에서 Antigravity 워커를 ACP로 실행 | 같은 ACP 세션 재개, 작업별 모델·추론 수준 선택, 슬래시 명령 조회 |
 
 여러 스킬의 적용 조건이 겹치면 각 전문 절차를 필요한 범위에서 함께 사용합니다. 예를 들어 복잡한 버그 수정은 진행 상태를 추적하면서 원인을 좁힐 수 있고, 업무 분기가 바뀌면 결정 테이블로 확인할 수 있습니다. 같은 계획·조사·검증 결과는 공유하고 중복 작성·실행하지 않습니다.
