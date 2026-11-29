@@ -78,7 +78,7 @@ AI_SETTING_GITLEAKS_BIN="$(command -v gitleaks)" node "$gemini_hook_target/gemin
 기존 `~/.gemini/config/hooks.json` 전체를 백업하고 기존 훅을 유지하면서 출력된 설정을 병합합니다.
 특정 프로젝트에만 적용하려면 그 프로젝트의 `.agents/hooks.json`을 사용하며 중복 등록하지 않습니다.
 
-`PreInvocation` 훅은 최신 사용자 입력에서 시크릿 후보를 발견하면 모델에 보안 경고를 주입합니다.
+`PreInvocation` 훅은 새 사용자 입력의 첫 호출에서 시크릿을 검사하고 후보가 발견되면 모델에 보안 경고를 주입합니다.
 이 경고는 모델 전송을 차단하지 않으므로 모델이 비밀값을 받지 않는다고 보장할 수 없습니다.
 현재 기기의 경로가 들어간 생성 설정은 저장소에 커밋하지 않습니다.
 

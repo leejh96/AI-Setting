@@ -105,7 +105,7 @@ node "$geminiHookTarget/gemini/gemini-secret-checker.mjs" --print-config
 
 기존 설정 파일 전체를 백업하고 기존 훅을 유지하면서 출력된 JSON을 병합합니다.
 전역·프로젝트 양쪽에 같은 검사를 중복 등록하지 않습니다.
-모델 호출 전(`PreInvocation`) 세션 대화 기록(`transcript.jsonl`)의 최신 사용자 입력에 시크릿 후보가 있으면, 모델에 보안 경고 메시지(`ephemeralMessage`)를 주입하여 작업을 즉시 중단하도록 유도합니다.
+새 사용자 입력의 첫 모델 호출 전(`PreInvocation`) 이벤트에서 시크릿을 검사합니다. 이벤트에 사용자 입력이 없으면 세션 대화 기록(`transcript.jsonl`)을 확인합니다. 후보가 발견되면 모델에 보안 경고(`ephemeralMessage`)를 주입합니다.
 경고 주입은 모델 전송을 차단하지 않으므로, Antigravity에서는 모델이 비밀값을 받지 않는다고 보장할 수 없습니다.
 
 ### 생성되는 Windows 명령

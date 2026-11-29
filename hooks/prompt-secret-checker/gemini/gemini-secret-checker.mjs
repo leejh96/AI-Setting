@@ -1,4 +1,6 @@
-import { readFileSync, existsSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import { readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { getPromptScanWarning } from '../secret-checker.mjs';
 
@@ -88,30 +90,32 @@ function runHook() {
     return;
   }
 
-  if (typeof event?.invocationNum === 'number' || event?.transcriptPath) {
-    let warning = null;
-    if (event.transcriptPath && existsSync(event.transcriptPath)) {
-      try {
-        const input = latestUserInput(event.transcriptPath);
-        if (input !== null) warning = getPromptScanWarning(input);
-      } catch {
-        // 대화 기록 파싱 오류 시 정상 진행
-      }
-    }
-
-    if (warning) {
-      respondPreInvocation([
-        {
-          ephemeralMessage: `[보안 경고] ${warning} 입력에 포함될 수 있는 비밀값을 코드, 도구 호출 인자, 터미널 명령, 파일 저장 등에 절대 사용하거나 출력하지 마시고, 사용자에게 위 사유를 알리고 작업을 즉시 중단하세요. 이 경고는 모델 전송을 차단하지 않습니다.`,
-        },
-      ]);
-    } else {
-      respondPreInvocation([]);
-    }
+  const { invocationNum, lastUserInput, transcriptPath } = event ?? {};
+  if (typeof invocationNum !== 'number' && typeof lastUserInput !== 'string' && !transcriptPath) {
+    process.stdout.write('{}\n');
+    return;
+  }
+  // Antigravity restarts the invocation sequence at zero for each submitted input.
+  if (invocationNum > 0) {
+    respondPreInvocation();
     return;
   }
 
-  process.stdout.write('{}\n');
+  let input = typeof lastUserInput === 'string' ? lastUserInput : null;
+  if (input === null && transcriptPath) {
+    try {
+      input = latestUserInput(transcriptPath);
+    } catch {
+      // Without a readable prompt, report a scan failure rather than a clean result.
+    }
+  }
+
+  const warning = input === null
+    ? '사용자 입력을 읽을 수 없어 시크릿 검사를 완료하지 못했습니다.'
+    : getPromptScanWarning(input);
+  respondPreInvocation(warning ? [{
+    ephemeralMessage: `[보안 경고] ${warning} 입력에 포함될 수 있는 비밀값을 코드, 도구 호출 인자, 터미널 명령, 파일 저장 등에 절대 사용하거나 출력하지 마시고, 사용자에게 위 사유를 알리고 작업을 즉시 중단하세요. 이 경고는 모델 전송을 차단하지 않습니다.`,
+  }] : []);
 }
 
 try {

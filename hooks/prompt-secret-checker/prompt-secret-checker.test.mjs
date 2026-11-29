@@ -1,9 +1,11 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import process from 'node:process';
+import { pathToFileURL, URL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const root = mkdtempSync(join(tmpdir(), 'prompt-hook-test-'));
@@ -33,7 +35,7 @@ function fixture(client) {
   const trace = join(directory, 'scan.json');
   const input = JSON.stringify(client === 'codex'
     ? { hook_event_name: 'UserPromptSubmit', prompt: 'synthetic-private-input' }
-    : { invocationNum: 1, transcriptPath });
+    : { invocationNum: 0, transcriptPath });
   const env = { ...process.env, AI_SETTING_GITLEAKS_BIN: 'fixture-scanner', SCAN_TRACE: trace,
     NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --import=${pathToFileURL(preload).href}`.trim() };
   return { script, input, env, trace };

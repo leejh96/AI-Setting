@@ -1,9 +1,11 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import process from 'node:process';
+import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
@@ -33,14 +35,14 @@ cp.spawnSync = (program, args, options) => {
 };
 syncBuiltinESMExports();`);
 
-function run(transcript, overrides = {}) {
+function run(transcript, overrides = {}, event = {}) {
   const directory = mkdtempSync(join(root, 'fixture-'));
   const transcriptPath = join(directory, 'transcript.jsonl');
   const trace = join(directory, 'trace.log');
-  writeFileSync(transcriptPath, transcript);
+  if (transcript !== undefined) writeFileSync(transcriptPath, transcript);
   writeFileSync(trace, '');
   const result = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, script], {
-    input: JSON.stringify({ invocationNum: 1, transcriptPath }), encoding: 'utf8', windowsHide: true, timeout: 5000,
+    input: JSON.stringify({ invocationNum: 0, transcriptPath, ...event }), encoding: 'utf8', windowsHide: true, timeout: 5000,
     env: { ...process.env, AI_SETTING_GITLEAKS_BIN: 'fixture-scanner', TRANSCRIPT: transcriptPath,
       SCAN_TRACE: trace, ...overrides },
   });
@@ -49,6 +51,29 @@ function run(transcript, overrides = {}) {
 }
 const user = (content) => JSON.stringify({ type: 'USER_INPUT', content });
 const hash = (content) => createHash('sha256').update(content).digest('hex');
+
+test('첫 호출은 이벤트 입력을 우선 검사하고 이후 호출에서는 검사하지 않는다', () => {
+  const lastUserInput = 'same clean input';
+  const first = run(undefined, {}, { invocationNum: 0, lastUserInput });
+  assert.deepEqual(first.output, { injectSteps: [] });
+  assert.deepEqual(first.trace, [{ hash: hash(lastUserInput) }]);
+  for (const invocationNum of [1, 2]) {
+    const later = run(user(lastUserInput), {}, { invocationNum, lastUserInput });
+    assert.deepEqual(later.output, { injectSteps: [] });
+    assert.deepEqual(later.trace, []);
+  }
+  const repeat = run(user('stale transcript input'), {}, { invocationNum: 0, lastUserInput });
+  assert.deepEqual(repeat.trace, [{ hash: hash(lastUserInput) }]);
+});
+
+test('이벤트의 빈 입력도 기록 대신 사용하며 입력을 구할 수 없으면 경고한다', () => {
+  const empty = run(user('fixture-secret stale'), {}, { lastUserInput: '' });
+  assert.deepEqual(empty.output, { injectSteps: [] });
+  assert.deepEqual(empty.trace, [{ hash: hash('') }]);
+  const missing = run(undefined);
+  assert.match(missing.output.injectSteps[0].ephemeralMessage, /검사를 완료하지 못했습니다/);
+  assert.deepEqual(missing.trace, []);
+});
 
 test('최신 입력 근처만 읽고 이전 입력을 다시 검사하지 않는다', () => {
   const prefix = JSON.stringify({ type: 'PLANNER_RESPONSE', content: 'a'.repeat(2 * 1024 * 1024) });
@@ -105,10 +130,10 @@ test('완성된 짧은 줄과 여러 청크에 걸친 줄이 섞여도 최신 UT
   }
 });
 
-test('사용자 입력 없음과 최신 입력 뒤의 파싱 오류는 기존 빈 응답 정책을 유지한다', () => {
+test('사용자 입력 없음과 손상된 대화 기록은 검사 실패 경고를 반환한다', () => {
   for (const transcript of ['', '{}', 'malformed', 'null', '\n{}\n', '\n\n\n', '{}\n \n', `${user('fixture-secret')}\nmalformed`, `${user('fixture-secret')}\nnull`]) {
     const result = run(transcript);
-    assert.deepEqual(result.output, { injectSteps: [] });
+    assert.match(result.output.injectSteps[0].ephemeralMessage, /검사를 완료하지 못했습니다/);
     assert.equal(result.trace.filter((entry) => entry.hash).length, 0);
   }
 });
@@ -125,15 +150,15 @@ for (const mode of ['many-short', 'mixed']) {
     assert.ok(result.trace.filter(entry => entry.read).length > 8);
     assert.equal(result.trace.filter(entry => entry.closed).length, 1);
     const malformed = run(`${user('fixture-secret current')}\r\nmalformed\r\n${suffix}`);
-    assert.deepEqual(malformed.output, { injectSteps: [] });
+    assert.match(malformed.output.injectSteps[0].ephemeralMessage, /검사를 완료하지 못했습니다/);
     assert.equal(malformed.trace.filter(entry => entry.hash).length, 0);
     assert.equal(malformed.trace.filter(entry => entry.closed).length, 1);
   });
 }
 
-test('짧게 읽힌 기록은 검사기에 보내지 않고 파일을 닫아 기존 빈 응답으로 종료한다', () => {
+test('짧게 읽힌 기록은 검사기에 보내지 않고 파일을 닫은 뒤 경고한다', () => {
   const result = run(user('fixture-secret current'), { TRANSCRIPT_SHORT_READ: '1' });
-  assert.deepEqual(result.output, { injectSteps: [] });
+  assert.match(result.output.injectSteps[0].ephemeralMessage, /검사를 완료하지 못했습니다/);
   assert.equal(result.trace.filter(entry => entry.hash).length, 0);
   assert.equal(result.trace.filter(entry => entry.closed).length, 1);
 });
