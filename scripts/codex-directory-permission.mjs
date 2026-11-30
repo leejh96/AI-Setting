@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { clearTimeout, setTimeout } from 'node:timers';
@@ -35,9 +35,11 @@ async function stopConfigServer(child, shell) {
 export async function withConfigServer(run, { open = openConfigServer, timeoutMs = 15_000 } = {}) {
   const { child, shell } = open();
   const closed = once(child, 'close').catch(() => undefined);
-  const failed = new Promise((_, reject) => child.once('error', error => {
-    reject(new Error('Codex 설정 서버를 실행할 수 없습니다.', { cause: error }));
-  }));
+  const failed = new Promise((_, reject) => {
+    child.once('error', error => {
+      reject(new Error('Codex 설정 서버를 실행할 수 없습니다.', { cause: error }));
+    });
+  });
   child.stdin.on('error', () => {});
   const lines = createInterface({ input: child.stdout });
   const messages = lines[Symbol.asyncIterator]();
@@ -98,7 +100,7 @@ export async function withConfigServer(run, { open = openConfigServer, timeoutMs
   }
 }
 
-export async function syncCodexDirectoryPermission(path, directory, backupLabel, run = withConfigServer) {
+export async function syncCodexDirectoryPermission(path, directory, backupLabel, run = withConfigServer, { previousDirectory } = {}) {
   const original = readInstallFile(path);
   return run(async request => {
     const result = await request('config/read', { includeLayers: true });
@@ -117,8 +119,12 @@ export async function syncCodexDirectoryPermission(path, directory, backupLabel,
     const effectiveRoots = effective.sandbox_workspace_write?.writable_roots ?? [];
     const matchesDirectory = root => isAbsolute(root) && sameInstallPath(root, directory);
     const overridden = `상위 Codex 설정이 쓰기 권한을 덮어씁니다 (${path}).`;
-    if (effectiveRoots.some(matchesDirectory)) return { path, added: false };
-    if (roots.some(matchesDirectory)) throw new Error(overridden);
+    const comparable = root => process.platform === 'win32' ? resolve(root).toLowerCase() : resolve(root);
+    const isPrevious = root => previousDirectory && isAbsolute(root) && comparable(root) === comparable(previousDirectory);
+    const retained = roots.filter(root => !isPrevious(root));
+    const hasCurrent = effectiveRoots.some(root => !isPrevious(root) && matchesDirectory(root));
+    if (hasCurrent && retained.length === roots.length) return { path, added: false };
+    if (!hasCurrent && retained.some(matchesDirectory)) throw new Error(overridden);
 
     const current = readInstallFile(path);
     if (original ? !current?.equals(original) : current) {
@@ -127,7 +133,7 @@ export async function syncCodexDirectoryPermission(path, directory, backupLabel,
     const backup = backupInstallFile(path, original, backupLabel);
     const written = await request('config/value/write', {
       keyPath: 'sandbox_workspace_write.writable_roots',
-      value: [...roots, directory],
+      value: hasCurrent ? retained : [...retained, directory],
       mergeStrategy: 'replace',
       filePath: user?.name.file ?? path,
       expectedVersion: user?.version,

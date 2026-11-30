@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
@@ -9,12 +9,12 @@ import test from 'node:test';
 import { URL } from 'node:url';
 import { syncCodexDirectoryPermission, withConfigServer } from './codex-directory-permission.mjs';
 import { sameInstallPath } from './install-file.mjs';
-import { syncCompareChanges } from './sync-compare-changes.mjs';
+import { syncCompareBeforeAfter } from './sync-compare-before-after.mjs';
 
-const source = readFileSync(new URL('../skills/compare-changes/SKILL.md', import.meta.url));
+const source = readFileSync(new URL('../skills/compare-before-after/SKILL.md', import.meta.url));
 
 function fixture(t) {
-  const home = mkdtempSync(join(tmpdir(), 'compare-changes sync '));
+  const home = mkdtempSync(join(tmpdir(), 'compare-before-after sync '));
   t.after(() => rmSync(home, { force: true, recursive: true }));
   return home;
 }
@@ -23,12 +23,16 @@ test('Codex는 최신 스킬과 artifacts를 준비하고 기존 writable_roots�
   const home = fixture(t);
   const codex = join(home, 'custom-codex');
   const configPath = join(codex, 'config.toml');
-  const installation = join(codex, 'skills', 'compare-changes');
+  const installation = join(codex, 'skills', 'compare-before-after');
   const artifacts = join(installation, 'artifacts');
   const otherRoot = join(home, 'other');
-  const roots = [otherRoot];
+  const previous = join(codex, 'skills', 'compare-changes', 'artifacts');
+  const roots = [otherRoot, previous];
   const original = 'sandbox_mode = "workspace-write"\n';
-  mkdirSync(codex);
+  mkdirSync(previous, { recursive: true });
+  writeFileSync(join(previous, 'before.png'), 'kept');
+  mkdirSync(join(previous, 'earlier-task'));
+  writeFileSync(join(previous, 'earlier-task', 'after.png'), 'also kept');
   writeFileSync(configPath, original);
   let writes = 0;
   const request = async (method, params) => {
@@ -43,17 +47,22 @@ test('Codex는 최신 스킬과 artifacts를 준비하고 기존 writable_roots�
       keyPath: 'sandbox_workspace_write.writable_roots', value: [otherRoot, artifacts],
       mergeStrategy: 'replace', filePath: configPath, expectedVersion: 'test-version',
     });
-    roots.push(artifacts);
+    roots.splice(0, roots.length, ...params.value);
     return { status: 'ok' };
   };
-  const codexPermission = (path, dir, label) => syncCodexDirectoryPermission(path, dir, label, run => run(request));
+  const codexPermission = (path, dir, label, _run, options) =>
+    syncCodexDirectoryPermission(path, dir, label, run => run(request), options);
 
-  const results = await Array.fromAsync(syncCompareChanges('codex', { home, codex, codexPermission }));
+  const results = await Array.fromAsync(syncCompareBeforeAfter('codex', { home, codex, codexPermission }));
   assert.deepEqual(results.map(result => result.added), [true, true]);
   assert.equal(readFileSync(results[1].backup, 'utf8'), original);
   assert.deepEqual(readFileSync(join(installation, 'SKILL.md')), source);
   assert.ok(existsSync(artifacts));
-  const repeated = await Array.fromAsync(syncCompareChanges('codex', { home, codex, codexPermission }));
+  assert.ok(lstatSync(previous).isDirectory());
+  assert.equal(readFileSync(join(previous, 'earlier-task', 'after.png'), 'utf8'), 'also kept');
+  assert.equal(readFileSync(join(artifacts, 'before.png'), 'utf8'), 'kept');
+  assert.equal(readFileSync(join(previous, 'before.png'), 'utf8'), 'kept');
+  const repeated = await Array.fromAsync(syncCompareBeforeAfter('codex', { home, codex, codexPermission }));
   assert.deepEqual(repeated.map(result => result.added), [false, false]);
   assert.equal(writes, 1);
 });
@@ -69,7 +78,7 @@ test('동기화 중 Codex 설정이 바뀌면 현재 설정을 보존하고 다�
     writeFileSync(path, updated);
     return { layers: [{ name: { type: 'user', file: path }, version: 'new-version', config: {} }] };
   };
-  await assert.rejects(syncCodexDirectoryPermission(path, join(home, 'artifacts'), 'compare-changes-permission', run => run(request)), /변경되었습니다/u);
+  await assert.rejects(syncCodexDirectoryPermission(path, join(home, 'artifacts'), 'compare-before-after-permission', run => run(request)), /변경되었습니다/u);
   assert.equal(readFileSync(path, 'utf8'), updated);
   assert.deepEqual(readdirSync(home), ['config.toml']);
 });
@@ -81,7 +90,7 @@ test('Codex의 최종 권한이 전체 접근을 허용할 때만 별도 쓰기 
   const content = 'sandbox_mode = "danger-full-access"\n';
   writeFileSync(path, content);
   const userConfig = { sandbox_mode: 'danger-full-access' };
-  const sync = config => syncCodexDirectoryPermission(path, dir, 'compare-changes-permission', run => run(async method => {
+  const sync = config => syncCodexDirectoryPermission(path, dir, 'compare-before-after-permission', run => run(async method => {
     assert.equal(method, 'config/read');
     return { layers: [{ name: { type: 'user', file: path }, config: userConfig }], config };
   }));
@@ -99,7 +108,7 @@ test('Codex는 사용자 설정에만 있는 경로를 최종 권한으로 인�
   const content = 'sandbox_mode = "workspace-write"\n';
   writeFileSync(path, content);
   const config = roots => ({ sandbox_mode: 'workspace-write', sandbox_workspace_write: { writable_roots: roots } });
-  const sync = (local, effective) => syncCodexDirectoryPermission(path, dir, 'compare-changes-permission', run => run(async method => {
+  const sync = (local, effective) => syncCodexDirectoryPermission(path, dir, 'compare-before-after-permission', run => run(async method => {
     assert.equal(method, 'config/read');
     return {
       layers: [{ name: { type: 'user', file: path }, config: config(local) }],
@@ -122,7 +131,7 @@ test('Codex는 Windows에서 대소문자 표기만 다른 설정 파일과 쓰�
   writeFileSync(path, content);
   mkdirSync(dir);
   const config = { sandbox_mode: 'workspace-write', sandbox_workspace_write: { writable_roots: [dir.toUpperCase()] } };
-  const results = await syncCodexDirectoryPermission(path, dir, 'compare-changes-permission', run => run(async method => {
+  const results = await syncCodexDirectoryPermission(path, dir, 'compare-before-after-permission', run => run(async method => {
     assert.equal(method, 'config/read');
     return { layers: [{ name: { type: 'user', file: path.toUpperCase() }, config }], config };
   }));
@@ -174,27 +183,31 @@ test('Antigravity는 기존 자료를 보존하며 앱과 CLI에 artifacts 읽�
   const gemini = join(home, '.gemini');
   const app = join(gemini, 'config', 'config.json');
   const cli = join(gemini, 'antigravity-cli', 'settings.json');
-  const installation = join(dirname(app), 'skills', 'compare-changes');
+  const installation = join(dirname(app), 'skills', 'compare-before-after');
   const artifacts = join(installation, 'artifacts');
   const rulePath = process.platform === 'win32' ? artifacts.replaceAll('\\', '/') : artifacts;
   const readRule = `read_file(${rulePath})`;
   const writeRule = `write_file(${rulePath})`;
-  const oldArtifact = join(artifacts, 'before.png');
-  mkdirSync(artifacts, { recursive: true });
+  const previous = join(dirname(app), 'skills', 'compare-changes', 'artifacts');
+  const previousRule = `write_file(${process.platform === 'win32' ? previous.replaceAll('\\', '/') : previous})`;
+  const oldArtifact = join(previous, 'before.png');
+  mkdirSync(previous, { recursive: true });
+  mkdirSync(installation);
   writeFileSync(oldArtifact, 'kept');
   writeFileSync(join(installation, 'SKILL.md'), 'old');
-  writeFileSync(app, JSON.stringify({ userSettings: { globalPermissionGrants: { allow: [readRule] } } }));
+  writeFileSync(app, JSON.stringify({ userSettings: { globalPermissionGrants: { allow: [readRule, previousRule] } } }));
   mkdirSync(dirname(cli));
-  writeFileSync(cli, JSON.stringify({ permissions: { allow: ['command(git status)'] } }));
+  writeFileSync(cli, JSON.stringify({ permissions: { allow: ['command(git status)', previousRule] } }));
 
-  const results = await Array.fromAsync(syncCompareChanges('antigravity', { home }));
+  const results = await Array.fromAsync(syncCompareBeforeAfter('antigravity', { home }));
   assert.deepEqual(results.map(result => result.added), [true, true, true]);
   assert.equal(readFileSync(results[0].backup, 'utf8'), 'old');
   assert.equal(readFileSync(oldArtifact, 'utf8'), 'kept');
+  assert.equal(readFileSync(join(artifacts, 'before.png'), 'utf8'), 'kept');
   assert.deepEqual(readFileSync(join(installation, 'SKILL.md')), source);
   assert.deepEqual(JSON.parse(readFileSync(app, 'utf8')).userSettings.globalPermissionGrants.allow, [readRule, writeRule]);
   assert.deepEqual(JSON.parse(readFileSync(cli, 'utf8')).permissions.allow, ['command(git status)', writeRule]);
-  const repeated = await Array.fromAsync(syncCompareChanges('antigravity', { home }));
+  const repeated = await Array.fromAsync(syncCompareBeforeAfter('antigravity', { home }));
   assert.deepEqual(repeated.map(result => result.added), [false, false, false]);
 });
 
@@ -205,6 +218,6 @@ test('Antigravity가 artifacts 쓰기를 차단하면 기존 권한 설정을 �
   mkdirSync(dirname(app), { recursive: true });
   writeFileSync(app, config);
 
-  await assert.rejects(Array.fromAsync(syncCompareChanges('antigravity', { home })), /deny/u);
+  await assert.rejects(Array.fromAsync(syncCompareBeforeAfter('antigravity', { home })), /deny/u);
   assert.equal(readFileSync(app, 'utf8'), config);
 });

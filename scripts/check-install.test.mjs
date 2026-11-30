@@ -162,19 +162,30 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
 
   const retired = [
     [codex, 'task-lessons/scripts/location.ps1'],
-    [codex, 'agents-md-editor/scripts/compare_size.py'],
+    [codex, 'agent-instructions-editor/scripts/compare_size.py'],
+    [codex, 'agents-md-editor', 'SKILL.md'],
+    [codex, 'dev-checklist', 'SKILL.md'],
+    [codex, 'compare-changes/SKILL.md'],
     [codex, 'antigravity-worker-acp'],
     [codex, 'concept-explainer', 'SKILL.md'],
+    [codex, 'feature-audit', 'SKILL.md'],
     [gemini, 'antigravity-worker'],
     [gemini, 'antigravity-worker-acp'],
     [gemini, 'concept-explainer', 'SKILL.md'],
+    [gemini, 'feature-audit', 'SKILL.md'],
+    [gemini, 'agents-md-editor', 'SKILL.md'],
+    [gemini, 'dev-checklist', 'SKILL.md'],
+    [gemini, 'compare-changes/SKILL.md'],
   ];
   for (const [base, path, child] of retired) {
     const target = join(base, 'skills', path);
     if (child) {
       mkdirSync(target, { recursive: true });
       writeFileSync(join(target, child), 'legacy');
-    } else writeFileSync(target, 'legacy');
+    } else {
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, 'legacy');
+    }
   }
   const obsolete = scan();
   const obsoleteCodex = scan('codex');
@@ -191,7 +202,7 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   }
   assert.doesNotMatch(obsolete.stdout, /location\.ps1\.bak|personal-skill/);
 
-  const artifacts = join(codex, 'skills', 'compare-changes', 'artifacts');
+  const artifacts = join(codex, 'skills', 'compare-before-after', 'artifacts');
   const lessons = join(home, 'custom-lessons');
   env.CODEX_LESSONS_DIR = lessons;
   for (const directory of [artifacts, lessons]) {
@@ -202,7 +213,7 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   const runtime = scan('--runtime', 'codex');
   assert.equal(runtime.status, 1, runtime.stdout);
   assert.match(runtime.stdout, /확인 필요 {2}Codex 워크플로우 린트 실행/);
-  assert.match(runtime.stdout, /일치 {2}Codex compare-changes\/artifacts 읽기·쓰기·삭제/);
+  assert.match(runtime.stdout, /일치 {2}Codex compare-before-after\/artifacts 읽기·쓰기·삭제/);
   assert.match(runtime.stdout, /일치 {2}Codex task-lessons 교훈 폴더 읽기·쓰기·삭제/);
   assert.doesNotMatch(runtime.stdout, /Antigravity|Git 전역/);
   for (const directory of [artifacts, lessons]) {
@@ -213,8 +224,8 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   const missing = scan('--runtime');
   assert.equal(missing.status, 1, missing.stdout);
   assert.match(missing.stdout, /저장 폴더에 절대 경로가 필요함/);
-  assert.match(missing.stdout, /확인 필요 {2}Antigravity compare-changes\/artifacts 읽기·쓰기·삭제\r?\n {2}- 파일 생성 실패 \(ENOENT\)/);
-  assert.equal(existsSync(join(gemini, 'skills', 'compare-changes', 'artifacts')), false);
+  assert.match(missing.stdout, /확인 필요 {2}Antigravity compare-before-after\/artifacts 읽기·쓰기·삭제\r?\n {2}- 파일 생성 실패 \(ENOENT\)/);
+  assert.equal(existsSync(join(gemini, 'skills', 'compare-before-after', 'artifacts')), false);
   const antigravityLessons = join(gemini, 'skills', 'task-lessons', 'lessons');
   assert.match(missing.stdout, /확인 필요 {2}Antigravity task-lessons 교훈 폴더 읽기·쓰기·삭제\r?\n {2}- 파일 생성 실패 \(ENOENT\)/);
   assert.equal(existsSync(antigravityLessons), false);

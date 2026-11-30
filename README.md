@@ -16,13 +16,13 @@ ai-setting/
 │   ├── commit-secret-checker/  # Git 커밋 검사와 OS별 README
 │   └── command-guard/          # 위험한 터미널 명령 검사와 OS별 README
 ├── skills/
-│   ├── agents-md-editor/   # AGENTS.md 최적화와 전후 비교
+│   ├── agent-instructions-editor/   # AGENTS.md 최적화와 전후 비교
 │   ├── decision-table/    # 업무 분기를 표로 정리하고 구현·테스트에 연결
 │   ├── code-review-workflow/ # 완료 전 검토와 린트 실행기
 │   ├── implementation-choice/ # 기존 계약을 근거로 구현 방식 선택
-│   ├── feature-audit/ # 구현된 기능 전체의 보안·성능·비용 감사
-│   ├── dev-checklist/         # 보류·병행·다단계 개발의 상태와 완료 조건 추적
-│   ├── compare-changes/       # 수정 전 자료 확보와 변경 전후 비교
+│   ├── service-quality-check/ # 구현된 기능 전체의 보안·성능·운영 비용 점검
+│   ├── dev-task-checklist/         # 보류·병행·다단계 개발의 상태와 완료 조건 추적
+│   ├── compare-before-after/       # 수정 전 자료 확보와 변경 전후 비교
 │   ├── bug-diagnosis/  # 불명확·반복 실패의 원인 분리와 최소 수정
 │   ├── korean-writing/  # 한국어 업무 문서 작성·퇴고
 │   ├── task-lessons/   # 재사용할 작업 교훈의 조회·기록·정리
@@ -52,16 +52,16 @@ ai-setting/
 
 | 스킬 | 적용 조건 | 전문 절차 |
 | --- | --- | --- |
-| [agents-md-editor](skills/agents-md-editor/SKILL.md) | 전역·프로젝트 지침 평가·최적화·초기 작성 | 적용 범위·의미·예외 보존, 독립 최종 검토, 요청 시 크기·실행 비교 |
-| [dev-checklist](skills/dev-checklist/SKILL.md) | 보류·병행 작업 또는 항목별 구현·검증 상태가 갈리는 다단계 개발 | 작업별 상태(`대기`·`진행 중`·`완료`·`보류`)와 완료 조건·검증 추적, 압축 후 상태 복원 |
-| [compare-changes](skills/compare-changes/SKILL.md) | 전후 비교 요청, 화면 배치·스타일·조작 흐름·조건별 처리 결과 변경, 처리 순서나 측정값 비교가 필요한 구조·성능 변경 | 수정 전 자료 확보, 같은 조건에서 전후 비교, 스크린샷·표 등 변경에 맞는 형식 선택 |
+| [agent-instructions-editor](skills/agent-instructions-editor/SKILL.md) | 전역·프로젝트 지침 평가·최적화·초기 작성 | 적용 범위·의미·예외 보존, 독립 최종 검토, 요청 시 크기·실행 비교 |
+| [dev-task-checklist](skills/dev-task-checklist/SKILL.md) | 보류·병행 작업 또는 항목별 구현·검증 상태가 갈리는 다단계 개발 | 작업별 상태(`대기`·`진행 중`·`완료`·`보류`)와 완료 조건·검증 추적, 압축 후 상태 복원 |
+| [compare-before-after](skills/compare-before-after/SKILL.md) | 전후 비교 요청, 화면 배치·스타일·조작 흐름·조건별 처리 결과 변경, 처리 순서나 측정값 비교가 필요한 구조·성능 변경 | 수정 전 자료 확보, 같은 조건에서 전후 비교, 스크린샷·표 등 변경에 맞는 형식 선택 |
 | [bug-diagnosis](skills/bug-diagnosis/SKILL.md) | 원인이 불명확하거나 수정 후 반복되는 실패 | 가설을 구별할 증거 수집, 최소 수정, 원래 실패 경로 검증 |
 | [korean-writing](skills/korean-writing/SKILL.md) | 한국어 메일·보고서·공지·기획서 등 업무 문서 작성·퇴고 | 독자와 목적에 맞는 말투, 번역투 점검, 사실·약속·불확실성 대조 |
 | [task-lessons](skills/task-lessons/SKILL.md) | 반복 실패나 뜻밖의 제약 등으로 이전 교훈이 다음 행동을 바꿀 때 | 프로젝트별 교훈 조회·기록·갱신·폐기 |
 | [decision-table](skills/decision-table/SKILL.md) | 결과가 갈리는 분기가 2개 이상인 백엔드 API·비즈니스 로직 | 조건·결과·부수효과의 결정 테이블을 구현·테스트에 연결 |
 | [implementation-choice](skills/implementation-choice/SKILL.md) | 새 기능이나 구조 변경의 구현 방식을 선택할 때 | 기존 호출부와 계약을 확인하고 가능한 방식과 결론이 달라지는 조건 비교 |
 | [code-review-workflow](skills/code-review-workflow/SKILL.md) | 코드 변경의 완료 전 검토 | 동작·품질·보안·호환성·테스트를 점검하고 마지막에 린트 |
-| [feature-audit](skills/feature-audit/SKILL.md) | 구현된 기능 전체의 보안, 성능 또는 비용 감사 요청 | 진입점에서 후속 처리까지 따라가며 영향과 근거를 확인하고 개선 우선순위 제시 |
+| [service-quality-check](skills/service-quality-check/SKILL.md) | 구현된 기능 전체의 보안, 성능 또는 운영 비용 점검 | 진입점에서 후속 처리까지 따라가며 영향과 근거를 확인하고 개선 우선순위 제시 |
 | [tech-research](skills/tech-research/SKILL.md) | 기술의 동작·지원·호환성, 기존 코드베이스, 구현 결정의 배경 조사 | 공식 자료, 코드·테스트, 커밋·PR·설계 기록에서 확인된 사실과 추론을 구분 |
 | [antigravity-worker](skills/antigravity-worker/SKILL.md) | Codex에서 Antigravity 워커를 ACP로 실행 | 같은 ACP 세션 재개, 작업별 모델·추론 수준 선택, 슬래시 명령 조회 |
 
@@ -86,18 +86,18 @@ ai-setting/
 
 저장소의 스킬 배포 파일을 각 설치 위치에 직접 복사합니다. 전용 동기화 명령이 있는 스킬은 해당 명령을 사용합니다. 교체 전에는 설치본의 별도 수정 여부를 대조하고 기존 파일 전체를 복구할 수 있게 백업합니다. 원본 수정이나 Git pull만으로 설치본은 갱신되지 않으므로 다시 복사하고 새 세션에서 반영을 확인합니다.
 
-`compare-changes`는 저장소 루트에서 `node scripts/sync-compare-changes.mjs`로 두 도구에 동기화합니다. 한 도구만 갱신하려면 `codex` 또는 `antigravity`를 인자로 전달합니다. 기존 `artifacts/` 폴더와 자료를 보존하고, 폴더가 없으면 만들며, 기존 파일을 갱신할 때는 변경 전 백업 경로를 출력합니다.
+`compare-before-after`는 저장소 루트에서 `node scripts/sync-compare-before-after.mjs`로 두 도구에 동기화합니다. 한 도구만 갱신하려면 `codex` 또는 `antigravity`를 인자로 전달합니다. 기존 `compare-changes/artifacts/` 자료는 새 위치로 옮기고 이전 링크는 계속 사용할 수 있게 연결합니다. 새 경로에 별도 자료가 있으면 두 위치를 보존하고 오류를 보고합니다. 기존 파일을 갱신할 때는 변경 전 백업 경로를 출력합니다.
 
-- Codex가 `workspace-write`로 실행되면 PATH의 `codex` CLI가 `config.toml`의 `sandbox_workspace_write.writable_roots`에 스킬 설치본의 `artifacts/` 경로를 추가합니다. `compare-changes`와 `task-lessons` 모두 유효한 설정이 `danger-full-access`이면 기존 모드로 동기화하고 별도 쓰기 경로 등록을 생략합니다. [Codex 설정 레퍼런스](https://learn.chatgpt.com/docs/config-file/config-reference)
+- Codex가 `workspace-write`로 실행되면 PATH의 `codex` CLI가 `config.toml`의 `sandbox_workspace_write.writable_roots`에 스킬 설치본의 `artifacts/` 경로를 추가합니다. `compare-before-after`와 `task-lessons` 모두 유효한 설정이 `danger-full-access`이면 기존 모드로 동기화하고 별도 쓰기 경로 등록을 생략합니다. [Codex 설정 레퍼런스](https://learn.chatgpt.com/docs/config-file/config-reference)
 - Antigravity는 앱의 전역 설정과 CLI 설정 폴더가 있는 경우 CLI 설정에 `write_file(<artifacts 폴더의 절대 경로>)`를 등록합니다. 이 규칙은 폴더와 하위 파일의 읽기·쓰기를 허용합니다. [Antigravity CLI 권한 문서](https://antigravity.google/docs/permissions?tab=cli)
 
 이미 등록된 권한과 기존 설정은 보존합니다. 같은 Antigravity 권한 설정에 동시 변경이 감지되면 뒤의 명령은 오류를 반환합니다. 먼저 실행한 명령이 끝난 뒤 다시 실행합니다. 비정상 종료로 `.ai-setting-permissions.lock` 디렉터리가 남으면 동기화 프로세스가 종료됐는지 확인하고 오류에 표시된 잠금 디렉터리만 제거합니다. 동기화 후 새 세션에서 `artifacts/` 안에 임시 파일을 쓰고 다시 읽은 뒤 삭제해 확인합니다.
 
-스킬 이름이 바뀌었거나 폐기된 경우 기존 설치 폴더는 스킬 검색 경로 밖에 복구용으로 보관합니다. `global/AGENTS.md`에 통합된 `concept-explainer`는 새 전역 지침을 반영한 뒤 기존 `concept-explainer` 폴더를 스킬 검색 경로 밖에 백업하고 `node scripts/check-install.mjs`로 다시 확인합니다.
+스킬 이름이 바뀌었거나 폐기된 경우 기존 설치 폴더는 스킬 검색 경로 밖에 복구용으로 보관합니다. `compare-changes`는 이전 자료 링크를 위해 폴더를 사용하므로 기존 `SKILL.md`만 검색 경로 밖으로 옮깁니다. `agents-md-editor`와 `dev-checklist`의 새 이름은 각각 `agent-instructions-editor`와 `dev-task-checklist`입니다. `feature-audit`은 `service-quality-check`를 설치한 뒤 기존 폴더를 스킬 검색 경로 밖으로 옮깁니다. `global/AGENTS.md`에 통합된 `concept-explainer`는 새 전역 지침을 반영한 뒤 기존 `concept-explainer` 폴더를 스킬 검색 경로 밖에 백업하고 `node scripts/check-install.mjs`로 다시 확인합니다.
 
 새 환경에서는 실제 지원 경로를 확인하고 한 곳에만 등록해 중복 노출을 피하세요. Codex의 `~/.codex/skills`는 이 환경에서 사용하는 호환 경로이며 공식 안내의 `~/.agents/skills`와 중복 설치하지 않습니다. [Codex 공식 안내](https://developers.openai.com/codex/skills), [Antigravity 공식 안내](https://antigravity.google/docs/skills?app=antigravity).
 
-예를 들어 “이 프로젝트 지침의 중복을 정리해줘”, “이 테스트가 계속 실패하는 원인을 찾고 수정해줘”, “이 라이브러리 조합이 공식 지원되는지 조사해줘”처럼 요청합니다. 명시적으로 지정하려면 Codex의 `$agents-md-editor 이 프로젝트 지침을 최적화해줘`처럼 호출할 수 있습니다. 실제 수정·설치·다른 도구로의 동기화는 각각 요청 범위를 따릅니다.
+예를 들어 “이 프로젝트 지침의 중복을 정리해줘”, “이 테스트가 계속 실패하는 원인을 찾고 수정해줘”, “이 라이브러리 조합이 공식 지원되는지 조사해줘”처럼 요청합니다. 명시적으로 지정하려면 Codex의 `$agent-instructions-editor 이 프로젝트 지침을 최적화해줘`처럼 호출할 수 있습니다. 실제 수정·설치·다른 도구로의 동기화는 각각 요청 범위를 따릅니다.
 
 ## 코드 검토와 린트
 
@@ -158,7 +158,7 @@ cd ai-setting
 | Git 커밋 시크릿 검사 | [설정 안내](hooks/commit-secret-checker/README.macos.md) | [설정 안내](hooks/commit-secret-checker/README.windows.md) |
 | 위험한 터미널 명령 검사 | [설정 안내](hooks/command-guard/README.macos.md) | [설정 안내](hooks/command-guard/README.windows.md) |
 
-전역 지침과 훅은 위 설치 절차를 따릅니다. `code-review-workflow`, `compare-changes`, `task-lessons`는 위의 전용 명령으로 동기화합니다.
+전역 지침과 훅은 위 설치 절차를 따릅니다. `code-review-workflow`, `compare-before-after`, `task-lessons`는 위의 전용 명령으로 동기화합니다.
 
 ## 설치 상태 점검
 
@@ -169,7 +169,7 @@ cd ai-setting
 설치본의 린트 실행과 저장 폴더 접근까지 확인하려면 `node scripts/check-install.mjs --runtime`을 실행합니다. 한 도구만 확인할 때는 `codex` 또는 `antigravity`를 함께 전달합니다.
 
 - 임시 프로젝트에서 도구별 전역 린트가 정상 파일을 통과시키고 처리되지 않은 Promise를 검출하는지 확인합니다.
-- 각 도구의 `compare-changes/artifacts/`와 `task-lessons/lessons/`에 임시 파일을 쓰고, 같은 내용을 읽은 뒤 삭제합니다. `CODEX_LESSONS_DIR`이 지정되어 있으면 Codex 교훈 폴더 점검에 사용합니다. 폴더가 없거나 접근할 수 없으면 확인 필요로 보고합니다.
+- 각 도구의 `compare-before-after/artifacts/`와 `task-lessons/lessons/`에 임시 파일을 쓰고, 같은 내용을 읽은 뒤 삭제합니다. `CODEX_LESSONS_DIR`이 지정되어 있으면 Codex 교훈 폴더 점검에 사용합니다. 폴더가 없거나 접근할 수 없으면 확인 필요로 보고합니다.
 
 런타임 점검 결과는 명령을 실행한 환경의 권한을 기준으로 합니다. 앱 샌드박스에서의 접근은 해당 세션에서 따로 확인합니다.
 

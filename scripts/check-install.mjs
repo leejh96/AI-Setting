@@ -14,9 +14,13 @@ const windows = process.platform === 'win32';
 const codexOnly = new Set(['antigravity-worker']);
 const retiredSkillPaths = [
   'antigravity-worker-acp',
-  'agents-md-editor/scripts/compare_size.py',
+  'agent-instructions-editor/scripts/compare_size.py',
+  'agents-md-editor',
+  'dev-checklist',
+  'compare-changes/SKILL.md',
   'task-lessons/scripts/location.ps1',
   'concept-explainer',
+  'feature-audit',
   'review-workflow',
 ];
 const hooks = [
@@ -190,8 +194,8 @@ function checkClient(codex, runtime) {
   checkRetiredReview(name, home, codex, registrations);
   if (runtime) {
     report(`${name} 워크플로우 린트 실행 (정상 JS·규칙 위반 TS)`, checkLintRuntime(lint));
-    const artifacts = join(home, 'skills', 'compare-changes', 'artifacts');
-    report(`${name} compare-changes/artifacts 읽기·쓰기·삭제`, checkStorageRuntime(artifacts));
+    const artifacts = join(home, 'skills', 'compare-before-after', 'artifacts');
+    report(`${name} compare-before-after/artifacts 읽기·쓰기·삭제`, checkStorageRuntime(artifacts));
     const lessons = (codex && process.env.CODEX_LESSONS_DIR) || join(home, 'skills', 'task-lessons', 'lessons');
     report(`${name} task-lessons 교훈 폴더 읽기·쓰기·삭제`, checkStorageRuntime(lessons));
   }

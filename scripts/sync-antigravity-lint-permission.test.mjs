@@ -104,9 +104,9 @@ test('읽기 차단 규칙과 해석할 수 없는 설정은 그대로 둔다', 
 test('같은 권한 파일의 동시 갱신을 막고 재시도하면 두 규칙을 보존한다', t => {
   const { home, app, rule } = fixture(t);
   const gemini = join(home, '.gemini');
-  const artifacts = join(gemini, 'config', 'skills', 'compare-changes', 'artifacts');
+  const artifacts = join(gemini, 'config', 'skills', 'compare-before-after', 'artifacts');
   const writeRule = `write_file(${process.platform === 'win32' ? artifacts.replaceAll('\\', '/') : artifacts})`;
-  const syncArtifacts = () => [...syncAntigravityFolderPermission(gemini, artifacts, 'write_file', 'compare-changes-permission')];
+  const syncArtifacts = () => [...syncAntigravityFolderPermission(gemini, artifacts, 'write_file', 'compare-before-after-permission')];
   const entries = () => JSON.parse(readFileSync(app, 'utf8')).userSettings.globalPermissionGrants.allow;
   writeConfig(app, '{}\n');
   const rename = fs.renameSync;
