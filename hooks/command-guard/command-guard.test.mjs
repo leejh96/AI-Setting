@@ -130,6 +130,64 @@ for (const [decision, commands] of Object.entries(cases)) {
   }
 }
 
+test('리다이렉션과 줄 연속을 포함한 명령도 옵션 검사에 전달한다', () => {
+  for (const [command, platform] of [
+    ['git reset &>>/tmp/fixture.log --hard', 'darwin'],
+    ['echo "line\\\ncontinued" && git reset --hard', 'darwin'],
+    ['git `\r\n push --force', 'win32'],
+    ['‘Remove-Item’ -Recurse:$true .\\fixture', 'win32'],
+  ]) assert.equal(inspectCommand(command, cwd, platform).decision, 'deny');
+});
+
+test('인용된 치환 안의 명령과 실행되지 않는 문자열을 구분한다', () => {
+  for (const command of [
+    'echo "$(git reset --hard)"',
+    'echo \x60git reset --hard\x60',
+    'printf "%s" "$(printf "%s" "two words"; git reset --hard)"',
+    'printf "%s" "$(printf "%s" "$(git reset --hard)")"',
+  ]) {
+    assert.equal(inspectCommand(command, cwd, 'darwin').decision, 'deny');
+  }
+  for (const command of ['echo "$(git status)"', "echo '$(git reset --hard)'", 'echo "\\$(git reset --hard)"']) {
+    assert.equal(inspectCommand(command, cwd, 'darwin').decision, 'allow');
+  }
+});
+
+test('안전하게 분리할 수 없는 명령 치환을 차단하고 정상 치환은 허용한다', () => {
+  for (const command of [
+    'printf "%s" "$(case x in x) printf ok ;; esac)"',
+    'printf "%s" "$(printf incomplete"',
+  ]) assert.equal(inspectCommand(command, cwd, 'darwin').decision, 'deny');
+
+  for (const command of [
+    'printf "%s" "$(printf "%s" "two words")"',
+    'printf "%s" "$(printf "%s" "$(printf "%s" ")")")"',
+    'printf "%s" "$(printf "%s" case # ignored )\n)"',
+  ]) assert.equal(inspectCommand(command, cwd, 'darwin').decision, 'allow');
+});
+
+test('커밋·푸시는 하위 셸 환경이나 Git 설정 파일을 통한 훅 경로 재정의를 차단한다', () => {
+  for (const command of [
+    'GIT_CONFIG_GLOBAL=fixture.cfg sh -c "git commit -m fixture"',
+    'git -c include.path=fixture.cfg commit -m fixture',
+    'git --config-env=includeIf.gitdir:fixture/.path=FIXTURE_CONFIG push',
+  ]) assert.equal(inspectCommand(command, cwd, 'darwin').decision, 'deny');
+  assert.equal(inspectCommand('git -c include.path=fixture.cfg status', cwd, 'darwin').decision, 'allow');
+});
+
+test('Git 전역·축약 옵션과 rsync 값 인자를 해석해 차단 범위를 유지한다', () => {
+  for (const command of [
+    'git --no-advice push --force',
+    'git switch --discard-changes fixture',
+    'git reset --har',
+    'git clean -n --no-dry',
+    'git commit --no-veri',
+    'git push --repo=origin :refs/heads/main',
+    'rsync --delete -e/usr/bin/ssh ./source/ ./target/',
+  ]) assert.equal(inspectCommand(command, cwd, 'darwin').decision, 'deny');
+  assert.equal(inspectCommand('git push --recurse-submodules on-demand origin --delete refs/heads/feature/example', cwd, 'darwin').decision, 'allow');
+});
+
 test('워크스페이스 밖의 다른 Git 저장소 루트도 재귀 삭제를 차단한다', (t) => {
   const fixture = mkdtempSync(path.join(tmpdir(), 'command-guard-'));
   t.after(() => rmSync(fixture, { recursive: true, force: true }));
@@ -330,6 +388,7 @@ for (const [name, client] of Object.entries(clients)) {
     for (const file of ['command-guard.mjs', 'hook-cli.mjs', 'shell-commands.mjs']) {
       copyFileSync(new URL('./' + file, import.meta.url), path.join(installation, file));
     }
+    copyFileSync(new URL('../run-node.sh', import.meta.url), path.join(installation, 'run-node.sh'));
     const config = client.config(parseResult(spawnSync(process.execPath, [
       entry, '--print-config',
     ], { encoding: 'utf8' })));

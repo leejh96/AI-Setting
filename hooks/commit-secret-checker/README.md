@@ -15,9 +15,8 @@ hooks/commit-secret-checker/
 └── README.md
 ```
 
-Git을 실행하는 환경의 `PATH`에서 Node.js를 찾을 수 있어야 합니다.
-Apple Silicon Mac에서는 `/opt/homebrew/bin/gitleaks`를 우선 사용하며,
-다른 환경에서는 `PATH`에서 Gitleaks를 찾습니다. `AI_SETTING_GITLEAKS_BIN`으로 검사기 경로를 지정할 수 있습니다.
+공용 [Node 실행기](../run-node.sh)는 `AI_SETTING_NODE_BIN`이나 `PATH`에서 Node.js 22 이상을 찾습니다. macOS에서는 nvm 기본 버전과 Homebrew의 Node도 확인합니다.
+Gitleaks는 `AI_SETTING_GITLEAKS_BIN`으로 경로를 지정할 수 있습니다. 지정하지 않으면 macOS의 Homebrew 경로인 `/opt/homebrew/bin/gitleaks`, `/usr/local/bin/gitleaks`를 확인한 뒤 `PATH`에서 찾습니다. Windows에서는 `PATH`에서 찾습니다.
 프롬프트 검사와 커밋 검사는 서로 다른 `gitleaks.toml`을 사용하며 자동 동기화하지 않습니다.
 
 ## 전역 등록

@@ -53,7 +53,7 @@ hooks/prompt-secret-checker/
 Node.js 22 이상과 `stdin` 명령을 지원하는 Gitleaks가 필요합니다. Gitleaks 8.30.1로 검증했습니다.
 공식 설치 방법은 [Gitleaks 프로젝트](https://github.com/gitleaks/gitleaks#installing)를 참고하세요.
 Linux에서는 공식 릴리스나 해당 운영체제의 설치 방법을 사용하며, 실행은 아직 검증하지 않았습니다.
-검사기는 PATH 또는 `AI_SETTING_GITLEAKS_BIN`으로 지정한 절대 경로에서 Gitleaks를 찾습니다.
+검사기는 `AI_SETTING_GITLEAKS_BIN`으로 지정한 경로를 우선 사용합니다. macOS에서는 Homebrew 경로인 `/opt/homebrew/bin/gitleaks`, `/usr/local/bin/gitleaks`를 확인한 뒤 `PATH`에서 찾습니다.
 이 환경변수는 비밀값을 담는 용도가 아닙니다.
 
 ## 검증

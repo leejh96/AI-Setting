@@ -101,6 +101,35 @@ test('Codex의 최종 권한이 전체 접근을 허용할 때만 별도 쓰기 
   assert.deepEqual(readdirSync(home), ['config.toml']);
 });
 
+test('Codex 권한 쓰기는 대상 홈에서 격리하고 동시 실행을 거부하며 실패 시 백업을 알린다', async t => {
+  const home = fixture(t);
+  const path = join(home, 'config.toml');
+  const dir = join(home, 'artifacts');
+  const original = 'sandbox_mode = "workspace-write"\n';
+  writeFileSync(path, original);
+  let isolated;
+  const server = async (run, { cwd, codexHome }) => {
+    isolated = cwd;
+    assert.notEqual(cwd, process.cwd());
+    assert.equal(codexHome, home);
+    assert.deepEqual(readdirSync(cwd), []);
+    await assert.rejects(syncCodexDirectoryPermission(path, dir, 'permission', assert.fail), /진행 중/u);
+    return run(async method => {
+      if (method === 'config/read') return { layers: [{ name: { type: 'user', file: path }, config: {} }] };
+      writeFileSync(path, original + '# simulated change\n');
+      return { status: 'okOverridden' };
+    });
+  };
+  await assert.rejects(syncCodexDirectoryPermission(path, dir, 'permission', server), error => {
+    const backup = /변경 전 백업 \((.+)\)/u.exec(error.message)?.[1];
+    assert.ok(backup);
+    assert.equal(readFileSync(backup, 'utf8'), original);
+    return true;
+  });
+  assert.equal(existsSync(isolated), false);
+  assert.equal(existsSync(path + '.ai-setting-permissions.lock'), false);
+});
+
 test('Codex는 사용자 설정에만 있는 경로를 최종 권한으로 인정하지 않는다', async t => {
   const home = fixture(t);
   const path = join(home, 'config.toml');

@@ -28,6 +28,7 @@ function fixture(client) {
   for (const name of ['secret-checker.mjs', 'gitleaks.toml']) {
     copyFileSync(new URL(name, import.meta.url), join(directory, name));
   }
+  copyFileSync(new URL('../run-node.sh', import.meta.url), join(directory, 'run-node.sh'));
   const script = join(adapterDirectory, "reviewer's 한글 $value`!%LITERAL% & (x).mjs");
   copyFileSync(new URL(`${client}/${client}-secret-checker.mjs`, import.meta.url), script);
   const transcriptPath = join(directory, 'transcript.jsonl');
@@ -66,12 +67,14 @@ for (const client of ['codex', 'gemini']) {
     test(`#2 탐지/#3 검사 실패: ${client}/${mode}의 사유·효과를 구분하고 원문을 숨긴다`, () => {
       const f = fixture(client), result = run(f.script, [], f.input, { ...f.env, SCAN_MODE: mode });
       const output = JSON.parse(result.stdout);
-      const message = client === 'codex' ? output.reason : output.injectSteps[0].ephemeralMessage;
+      const message = client === 'codex' ? output.reason : output.injectSteps[0].systemMessage.systemMessage;
       assert.match(message, expected);
       if (client === 'codex') {
         assert.equal(output.decision, 'block'); assert.match(message, /요청을 차단했습니다/);
       } else {
         assert.equal('decision' in output, false);
+        assert.equal('terminationBehavior' in output, false);
+        assert.match(message, /현재 사용자 입력에만 적용/);
         assert.match(message, /작업을 즉시 중단/);
         assert.match(message, /모델 전송을 차단하지 않습니다/);
         assert.doesNotMatch(message, /요청을 차단했습니다/);
@@ -87,11 +90,13 @@ for (const client of ['codex', 'gemini']) {
       assert.ok(!scan.args.includes('synthetic-private-input'));
     });
   }
-  test(`#4 잘못된 입력: ${client}의 기존 차단/빈 주입 정책을 유지한다`, () => {
-    const f = fixture(client), output = JSON.parse(run(f.script, [], '{', f.env).stdout);
-    if (client === 'codex') assert.equal(output.decision, 'block');
-    else assert.deepEqual(output, { injectSteps: [] });
-    assert.equal(existsSync(f.trace), false);
+  test(`#4 잘못된 입력: ${client}는 검사 미수행을 알린다`, () => {
+    for (const input of ['{', '{}']) {
+      const f = fixture(client), output = JSON.parse(run(f.script, [], input, f.env).stdout);
+      if (client === 'codex') assert.equal(output.decision, 'block');
+      else assert.match(output.injectSteps[0].systemMessage.systemMessage, /시크릿 검사 입력/);
+      assert.equal(existsSync(f.trace), false);
+    }
   });
 }
 
@@ -115,7 +120,7 @@ for (const client of ['codex', 'gemini']) {
     });
     assert.equal(result.error, undefined); assert.equal(result.status, 0, result.stderr);
     const output = JSON.parse(result.stdout);
-    assert.match(client === 'codex' ? output.reason : output.injectSteps[0].ephemeralMessage, /시크릿 후보가 발견/);
+    assert.match(client === 'codex' ? output.reason : output.injectSteps[0].systemMessage.systemMessage, /시크릿 후보가 발견/);
     assert.equal(JSON.parse(readFileSync(f.trace, 'utf8')).program, 'fixture-scanner');
   });
 }

@@ -9,6 +9,8 @@ Desktop.ini
 !.env.example
 !.env.*.example
 /skills/task-lessons/lessons/
+/skills/compare-before-after/artifacts/
+/skills/compare-changes/artifacts/
 
 # Logs, temporary files, and backups
 *.log
@@ -17,6 +19,8 @@ Desktop.ini
 *.swo
 *~
 *.bak
+*.ai-setting-permissions.lock/
+ai-setting-backups/
 
 # Dependencies and generated output
 node_modules/

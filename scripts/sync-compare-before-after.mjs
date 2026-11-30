@@ -3,10 +3,10 @@ import { linkSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSync
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
-import { URL, pathToFileURL } from 'node:url';
+import { URL } from 'node:url';
 import { syncAntigravityFolderPermission } from './antigravity-permission.mjs';
 import { syncCodexDirectoryPermission } from './codex-directory-permission.mjs';
-import { ensureInstallDirectory, readInstallFile, replaceInstallFile, sameInstallPath } from './install-file.mjs';
+import { ensureInstallDirectory, isMainModule, readInstallFile, replaceInstallFile, sameInstallPath } from './install-file.mjs';
 
 const source = new URL('../skills/compare-before-after/SKILL.md', import.meta.url);
 
@@ -81,7 +81,7 @@ export async function* syncCompareBeforeAfter(tool, {
   const contents = readFileSync(source);
   const original = readInstallFile(path);
   const copied = !original?.equals(contents);
-  const backup = copied ? replaceInstallFile(path, original, contents, 'compare-before-after') : undefined;
+  const backup = copied ? replaceInstallFile(path, original, contents, 'compare-before-after', join(base, 'ai-setting-backups')) : undefined;
   yield { path, added: copied, backup };
 
   if (tool === 'codex') {
@@ -97,14 +97,19 @@ async function main(args) {
     throw new Error('사용법: node scripts/sync-compare-before-after.mjs [codex|antigravity]');
   }
   for (const tool of args.length ? args : tools) {
-    for await (const result of syncCompareBeforeAfter(tool)) {
-      console.log(`${tool} ${result.added ? '갱신' : '기존 항목 확인'} (${result.path})`);
-      if (result.backup) console.log(`변경 전 백업 (${result.backup})`);
+    try {
+      for await (const result of syncCompareBeforeAfter(tool)) {
+        console.log(`${tool} ${result.added ? '갱신' : '기존 항목 확인'} (${result.path})`);
+        if (result.backup) console.log(`변경 전 백업 (${result.backup})`);
+      }
+    } catch (error) {
+      console.error(`${tool}: ${error.message}`);
+      process.exitCode = 1;
     }
   }
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+if (import.meta.main ?? isMainModule(new URL(import.meta.url))) {
   try {
     await main(process.argv.slice(2));
   } catch (error) {

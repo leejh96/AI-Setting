@@ -3,12 +3,11 @@ import { spawnSync } from 'node:child_process';
 import console from 'node:console';
 import { accessSync, constants, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, delimiter, isAbsolute, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 import { checkLintRuntime, checkStorageRuntime } from './check-install-runtime.mjs';
 import { sameInstallPath } from './install-file.mjs';
-import { shellCommands } from '../hooks/command-guard/shell-commands.mjs';
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const windows = process.platform === 'win32';
 const codexOnly = new Set(['antigravity-worker']);
@@ -30,6 +29,9 @@ const hooks = [
 const commitHook = join('hooks', 'commit-secret-checker');
 const commitFiles = new Set(['pre-commit', 'commit-secret-checker.mjs', 'gitleaks.toml']);
 const testFile = name => name.endsWith('.test.mjs') || name === 'verify-lint.mjs';
+const localData = new Set(['node_modules', '.DS_Store', 'Thumbs.db', 'Desktop.ini']);
+const posixPathToken = /(?:'[^\r\n']*'|\\'|[a-zA-Z0-9_./:-])+/y;
+const powershellPathToken = /'(?:[^'\u2018-\u201b\r\n]|''|‘‘|’’|‚‚|‛‛)*'|[a-zA-Z0-9_./:-]+/y;
 let failed = false;
 
 function report(label, problems = []) {
@@ -38,23 +40,38 @@ function report(label, problems = []) {
   failed ||= problems.length > 0;
 }
 
-function differences(source, target, name, include) {
+function differences(source, target, name, include, ownedDirectory) {
   const original = lstatSync(source);
   const installed = lstatSync(target, { throwIfNoEntry: false });
   if (!installed) return [`${name} 누락`];
   if (original.isDirectory() && installed.isDirectory()) {
-    return readdirSync(source, { withFileTypes: true }).filter(include).flatMap(entry =>
-      differences(join(source, entry.name), join(target, entry.name), `${name}/${entry.name}`, include));
+    const expected = readdirSync(source, { withFileTypes: true }).filter(include);
+    const problems = expected.flatMap(entry =>
+      differences(join(source, entry.name), join(target, entry.name), name + '/' + entry.name, include, ownedDirectory));
+    if (ownedDirectory) {
+      const names = new Set(expected.map(entry => entry.name));
+      for (const actual of readdirSync(target)) {
+        if (names.has(actual) || localData.has(actual)
+          || (name === 'compare-before-after' && actual === 'artifacts')
+          || (name === 'task-lessons' && actual === 'lessons')) continue;
+        if (ownedDirectory === 'hook' && actual === 'run-node.sh') continue;
+        problems.push(name + '/' + actual + ' 잉여 파일');
+      }
+    }
+    return problems;
   }
   if (!original.isFile() || !installed.isFile()) return [`${name} 파일 형식 확인 (실제 복사본 필요)`];
   return readFileSync(source).equals(readFileSync(target)) ? [] : [`${name} 내용 불일치`];
 }
 
-function checkCopy(label, source, target, include = () => true) {
+function checkCopy(label, source, target, include = () => true, ownedDirectory) {
   try {
-    report(label, differences(join(repo, source), target, basename(source), include));
+    const problems = differences(join(repo, source), target, basename(source), include, ownedDirectory);
+    report(label, problems);
+    return problems.length === 0;
   } catch {
     report(label, ['원본 또는 설치본을 읽을 수 없음']);
+    return false;
   }
 }
 
@@ -70,27 +87,57 @@ function runnable(path) {
 
 function executable(program) {
   if (isAbsolute(program)) return runnable(program);
-  if (program !== 'node' && program !== 'gitleaks') return false;
-  const file = windows ? `${program}.exe` : program;
+  if (!(windows ? /^(?:node|gitleaks)(?:\.exe)?$/i : /^(?:node|gitleaks)$/).test(program)) return false;
+  const file = windows && !/\.exe$/i.test(program) ? program + '.exe' : program;
   return (process.env.PATH ?? '').split(delimiter).filter(Boolean).some(path => runnable(join(path, file)));
+}
+
+function readPathToken(text, index) {
+  const pattern = windows ? powershellPathToken : posixPathToken;
+  pattern.lastIndex = index;
+  const raw = pattern.exec(text)?.[0];
+  if (!raw) return undefined;
+  const value = windows ? (raw.startsWith("'") ? raw.slice(1, -1).replace(/(['\u2018-\u201b])\1/g, '$1') : raw)
+    : raw.replace(/'([^']*)'|\\'/g, (match, quoted) => quoted ?? "'");
+  return { value, end: pattern.lastIndex, quoted: raw.startsWith("'") };
+}
+
+function scannerBinary() {
+  return process.env.AI_SETTING_GITLEAKS_BIN || (process.platform === 'darwin'
+    && ['/opt/homebrew/bin/gitleaks', '/usr/local/bin/gitleaks'].find(runnable)) || 'gitleaks';
 }
 
 function invocation(command) {
   if (typeof command !== 'string') return {};
   const encoded = windows && /^powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([\w+/=]+)$/i.exec(command);
-  const text = encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command;
+  let text = (encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command).trim();
   let gitleaks;
-  for (const commandWords of shellCommands(text, windows)) {
-    const words = windows ? commandWords.map(word => word.replace(/([\u2018-\u201b])\1/g, '$1')) : commandWords;
-    if (windows && words[0]?.toLowerCase() === '$env:ai_setting_gitleaks_bin' && words[1] === '=') {
-      gitleaks = words[2];
-      continue;
-    }
-    const offset = words[0]?.startsWith('AI_SETTING_GITLEAKS_BIN=') ? 1 : 0;
-    if (offset) gitleaks = words[0].slice('AI_SETTING_GITLEAKS_BIN='.length);
-    const [node, script, ...args] = words.slice(offset);
-    if (script && /^node(?:\.exe)?$/i.test(basename(node))) return { node, script, args, gitleaks };
+  const assignment = (windows ? /^\$env:AI_SETTING_GITLEAKS_BIN[ \t]*=[ \t]*/i : /^AI_SETTING_GITLEAKS_BIN=/).exec(text);
+  if (assignment) {
+    const token = readPathToken(text, assignment[0].length);
+    if (!token || (windows && !token.quoted)) return {};
+    const separator = (windows ? /^[ \t]*;[ \t]*/ : /^[ \t]+/).exec(text.slice(token.end));
+    if (!separator) return {};
+    gitleaks = token.value;
+    text = text.slice(token.end + separator[0].length);
   }
+  const callOperator = windows && /^&[ \t]+/.exec(text);
+  if (callOperator) text = text.slice(callOperator[0].length);
+  if (windows && assignment && !callOperator) return {};
+  const words = [];
+  for (let index = 0; index < text.length;) {
+    const token = readPathToken(text, index);
+    if (!token || (token.end < text.length && !/[ \t]/.test(text[token.end]))) return {};
+    if (windows && !callOperator && token.quoted) return {};
+    words.push(token.value);
+    index = token.end;
+    while (/[ \t]/.test(text[index] ?? '')) index++;
+  }
+  if (!windows && words[0] === '/bin/sh' && words.length === 3) {
+    return { runner: words[1], script: words[2], gitleaks };
+  }
+  const [node, script, ...args] = words;
+  if (script && /^node(?:\.exe)?$/i.test(basename(node))) return { node, script, args, gitleaks };
   return {};
 }
 
@@ -109,8 +156,7 @@ function readRegistrations(home, codex) {
 }
 
 function matchesTool(matcher, tool) {
-  try { return matcher === undefined || new RegExp(matcher).test(tool); }
-  catch { return false; }
+  return matcher === '^' + tool + '$';
 }
 
 function checkRegistration(registrations, label, path, event, tool, secret) {
@@ -120,14 +166,45 @@ function checkRegistration(registrations, label, path, event, tool, secret) {
   for (const entry of found) {
     if (!entry.enabled) problems.push('등록 비활성화됨');
     if (!isAbsolute(entry.script) || !sameInstallPath(entry.script, path)) problems.push('등록이 예상 설치본을 가리키지 않음');
-    if (!executable(entry.node)) problems.push('등록된 Node 실행 파일을 찾을 수 없음');
-    if (entry.args.length !== 0) problems.push('등록 실행 인자 불일치');
+    if (entry.runner) {
+      const runner = join(dirname(dirname(path)), 'run-node.sh');
+      if (!isAbsolute(entry.runner) || !sameInstallPath(entry.runner, runner)) problems.push('Node 실행기가 예상 설치본을 가리키지 않음');
+    } else {
+      if (!executable(entry.node)) problems.push('등록된 Node 실행 파일을 찾을 수 없음');
+      if (!windows) problems.push('macOS Node 실행기를 사용하도록 등록을 갱신해야 함');
+    }
+    if (entry.args?.length) problems.push('등록 실행 인자 불일치');
     if (tool && !matchesTool(entry.matcher, tool)) problems.push('터미널 도구 matcher 불일치');
-    if (secret && !executable(entry.gitleaks ?? (process.env.AI_SETTING_GITLEAKS_BIN || 'gitleaks'))) {
+    if (secret && !executable(entry.gitleaks || scannerBinary())) {
       problems.push('Gitleaks 실행 파일을 찾을 수 없음');
     }
   }
   report(`${label} · ${event}`, problems);
+}
+
+function nodeRunnerWorks(runner) {
+  try {
+    if (!lstatSync(runner).isFile()
+      || !readFileSync(runner).equals(readFileSync(join(repo, 'hooks', 'run-node.sh')))) return false;
+    const result = spawnSync('/bin/sh', [runner], {
+      env: process.platform === 'darwin' ? { ...process.env, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' } : process.env,
+      encoding: 'utf8', timeout: 4000,
+    });
+    return result.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function checkDirectory(label, path) {
+  try {
+    const directory = lstatSync(path, { throwIfNoEntry: false });
+    if (directory?.isDirectory()) return true;
+    report(label, ['실제 설치 디렉터리 필요']);
+  } catch {
+    report(label, ['설치 디렉터리를 읽을 수 없음']);
+  }
+  return false;
 }
 
 function checkRetiredSkillPaths(home, codex) {
@@ -168,10 +245,13 @@ function checkClient(codex, runtime) {
   const guide = codex ? join(home, 'AGENTS.md') : join(homedir(), '.gemini', 'GEMINI.md');
   const lint = join(home, 'skills', 'code-review-workflow', 'scripts', 'lint', 'lint.mjs');
   checkCopy(`${name} 전역 지침`, join('global', 'AGENTS.md'), guide);
+  const skillsDirectory = checkDirectory(`${name} 스킬 위치`, join(home, 'skills'));
+  const hooksDirectory = checkDirectory(`${name} 훅 위치`, join(home, 'hooks'));
   for (const skill of readdirSync(join(repo, 'skills'), { withFileTypes: true })) {
-    if (skill.isDirectory() && (codex || !codexOnly.has(skill.name))) {
+    if (skillsDirectory && skill.isDirectory() && (codex || !codexOnly.has(skill.name))) {
       const source = join('skills', skill.name);
-      checkCopy(`${name} ${source}`, source, join(home, source), entry => entry.name !== 'node_modules' && !testFile(entry.name));
+      checkCopy(`${name} ${source}`, source, join(home, source),
+        entry => !localData.has(entry.name) && !testFile(entry.name) && !['lessons', 'artifacts'].includes(entry.name), 'skill');
     }
   }
   checkRetiredSkillPaths(home, codex);
@@ -181,18 +261,23 @@ function checkClient(codex, runtime) {
     report(`${name} hooks.json`, [error.code === 'ENOENT' ? '등록 파일 누락' : '등록 파일을 읽거나 해석할 수 없음']);
   }
   for (const [hook, entry, codexEvent, geminiEvent] of hooks) {
+    if (!hooksDirectory) break;
     const source = join('hooks', hook);
     const installed = join(home, source);
     const label = `${name} ${hook}`;
     checkCopy(label, source, installed, file => file.isDirectory() ? file.name === adapter
-      : !testFile(file.name) && !file.name.endsWith('.md'));
+      : !testFile(file.name) && !file.name.endsWith('.md'), 'hook');
+    const runner = join(installed, 'run-node.sh');
+    if (!windows && checkCopy(`${label} · Node 실행기`, join('hooks', 'run-node.sh'), runner)) {
+      report(`${label} · GUI 환경 Node.js`, nodeRunnerWorks(runner) ? [] : ['Node.js 22 이상을 찾을 수 없음']);
+    }
     if (!registrations) continue;
     const script = join(installed, adapter, `${adapter}-${entry}.mjs`);
     const tool = hook === 'command-guard' ? (codex ? 'Bash' : 'run_command') : undefined;
     checkRegistration(registrations, label, script, codex ? codexEvent : geminiEvent, tool, hook === 'prompt-secret-checker');
   }
   checkRetiredReview(name, home, codex, registrations);
-  if (runtime) {
+  if (runtime && skillsDirectory) {
     report(`${name} 워크플로우 린트 실행 (정상 JS·규칙 위반 TS)`, checkLintRuntime(lint));
     const artifacts = join(home, 'skills', 'compare-before-after', 'artifacts');
     report(`${name} compare-before-after/artifacts 읽기·쓰기·삭제`, checkStorageRuntime(artifacts));
@@ -224,12 +309,15 @@ function checkGit() {
       checkCopy(label, commitHook, global, entry => commitFiles.has(entry.name));
       report('Git 이 저장소의 pre-commit 경로', effective && sameInstallPath(effective, global) && runnable(join(global, 'pre-commit'))
         ? [] : ['전역 경로가 덮어써졌거나 pre-commit을 실행할 수 없음']);
+      const runner = sameInstallPath(global, join(repo, commitHook))
+        ? join(repo, 'hooks', 'run-node.sh') : join(global, 'run-node.sh');
+      const runnerMatches = checkCopy('Git 커밋 훅 Node 실행기', join('hooks', 'run-node.sh'), runner);
+      if (!windows && runnerMatches) report('Git GUI 환경 Node.js', nodeRunnerWorks(runner) ? [] : ['Node.js 22 이상을 찾을 수 없음']);
     }
   } catch {
     report(label, ['Git 설정을 읽을 수 없음']);
   }
-  const brew = '/opt/homebrew/bin/gitleaks';
-  const scanner = process.env.AI_SETTING_GITLEAKS_BIN || (!windows && runnable(brew) ? brew : 'gitleaks');
+  const scanner = scannerBinary();
   report('Git 커밋 훅 Gitleaks', executable(scanner) ? [] : ['Gitleaks 실행 파일을 찾을 수 없음']);
 }
 

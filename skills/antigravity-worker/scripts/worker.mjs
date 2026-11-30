@@ -102,7 +102,7 @@ async function capabilities(path = process.cwd()) {
   }
   rmSync(temporary, { recursive: true, force: true });
   if (failure) throw failure.error;
-  if (exit?.code !== 0) throw new Error(`ACP process exited (${exit?.signal ?? exit?.code}).`);
+  if (exit?.code !== 0 && !exit?.terminatedForShutdown) throw new Error(`ACP process exited (${exit?.signal ?? exit?.code}).`);
   emit('capabilities', result);
 }
 
@@ -328,9 +328,10 @@ async function promptWorker(job, previous, action, promptPath, { edit, model, ef
       }
       const exit = await client.shutdown();
       workerStopped = exit.code !== null || exit.signal !== null;
-      if (exit.code === null || (exit.code !== 0 && sent)) {
+      const expectedTermination = exit.terminatedForShutdown && (!sent || responseReceived);
+      if (!workerStopped || (!expectedTermination && (exit.signal !== null || (exit.code !== 0 && sent)))) {
         state.status = 'cleanup-needed';
-        state.error ??= exit.code === null && exit.signal === null
+        state.error ??= !workerStopped
           ? 'ACP process shutdown could not be confirmed.'
           : `ACP process exited (${exit.signal ?? exit.code}).`;
       }

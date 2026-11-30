@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { isAbsolute, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { clearTimeout, setTimeout } from 'node:timers';
@@ -9,9 +11,10 @@ import { backupInstallFile, readInstallFile, sameInstallPath } from './install-f
 
 const serverArgs = ['app-server', '--listen', 'stdio://'];
 
-function openConfigServer() {
+function openConfigServer({ cwd, codexHome }) {
   const windows = process.platform === 'win32';
-  const options = { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true };
+  const env = codexHome ? { ...process.env, CODEX_HOME: codexHome } : process.env;
+  const options = { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true };
   // Resolve the Windows command through PATH even when the installation uses an npm .cmd launcher.
   const child = windows ? spawn('codex ' + serverArgs.join(' '), { ...options, shell: true })
     : spawn('codex', serverArgs, options);
@@ -32,8 +35,8 @@ async function stopConfigServer(child, shell) {
   child.kill('SIGKILL');
 }
 
-export async function withConfigServer(run, { open = openConfigServer, timeoutMs = 15_000 } = {}) {
-  const { child, shell } = open();
+export async function withConfigServer(run, { open = openConfigServer, timeoutMs = 15_000, cwd, codexHome } = {}) {
+  const { child, shell } = open({ cwd, codexHome });
   const closed = once(child, 'close').catch(() => undefined);
   const failed = new Promise((_, reject) => {
     child.once('error', error => {
@@ -101,7 +104,32 @@ export async function withConfigServer(run, { open = openConfigServer, timeoutMs
 }
 
 export async function syncCodexDirectoryPermission(path, directory, backupLabel, run = withConfigServer, { previousDirectory } = {}) {
+  path = resolve(path);
+  const codexHome = dirname(path);
+  mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+  const lock = path + '.ai-setting-permissions.lock';
+  try {
+    mkdirSync(lock, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`다른 Codex 권한 동기화가 진행 중입니다. 잠금을 확인한 뒤 다시 실행하세요 (${lock}).`, { cause: error });
+  }
+  try {
+    const cwd = mkdtempSync(join(tmpdir(), 'ai-setting-codex-config-'));
+    try {
+      return await writeCodexDirectoryPermission(path, directory, previousDirectory, backupLabel,
+        callback => run(callback, { cwd, codexHome }));
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  } finally {
+    rmdirSync(lock);
+  }
+}
+
+async function writeCodexDirectoryPermission(path, directory, previousDirectory, backupLabel, run) {
   const original = readInstallFile(path);
+  let writeRecovery;
   return run(async request => {
     const result = await request('config/read', { includeLayers: true });
     const user = result.layers?.find(layer => layer.name.type === 'user' && sameInstallPath(layer.name.file, path));
@@ -131,6 +159,7 @@ export async function syncCodexDirectoryPermission(path, directory, backupLabel,
       throw new Error(`동기화 중 Codex 설정이 변경되었습니다 (${path}). 다시 실행하세요.`);
     }
     const backup = backupInstallFile(path, original, backupLabel);
+    writeRecovery = backup ? `변경 전 백업 (${backup})` : `기존 설정 파일은 없었습니다. 현재 설정을 확인하세요 (${path}).`;
     const written = await request('config/value/write', {
       keyPath: 'sandbox_workspace_write.writable_roots',
       value: hasCurrent ? retained : [...retained, directory],
@@ -140,5 +169,8 @@ export async function syncCodexDirectoryPermission(path, directory, backupLabel,
     });
     if (written.status !== 'ok') throw new Error(overridden);
     return { path, added: true, backup };
+  }).catch(error => {
+    if (!writeRecovery) throw error;
+    throw new Error(`${error.message} ${writeRecovery}`, { cause: error });
   });
 }

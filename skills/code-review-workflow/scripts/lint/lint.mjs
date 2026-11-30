@@ -2,7 +2,9 @@ import console from 'node:console';
 import { realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 import { ESLint } from 'eslint';
+import { createJiti } from 'jiti';
 import ts from 'typescript';
 import tseslint from 'typescript-eslint';
 import baseConfig, { promiseChecks, promiseRule, typescriptChecks } from './eslint.config.mjs';
@@ -10,6 +12,31 @@ import baseConfig, { promiseChecks, promiseRule, typescriptChecks } from './esli
 const typescriptPlugin = '@typescript-eslint';
 const sourceExtension = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u;
 const typescriptExtension = /\.(?:[cm]?ts|tsx)$/u;
+
+async function loadReviewConfig(file) {
+  const url = pathToFileURL(file);
+  const loaded = typescriptExtension.test(file)
+    ? await createJiti(import.meta.url, { moduleCache: false }).import(url.href, { default: true })
+    : (await import(url.href)).default;
+  return loaded === undefined ? [] : [loaded].flat(Infinity);
+}
+
+function reviewCoverage(options, configs) {
+  const globalIgnores = [];
+  const scopedFiles = [];
+  for (const config of configs) {
+    if (config?.files && config.ignores) {
+      const { files, basePath } = config;
+      scopedFiles.push(basePath === undefined ? { files } : { files, basePath });
+    } else if (config?.ignores && Object.keys(config).every(key => ['ignores', 'name', 'basePath'].includes(key))) {
+      globalIgnores.push(config);
+    }
+  }
+  return {
+    global: new ESLint({ ...options, baseConfig: [{ files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'] }, ...globalIgnores] }),
+    scoped: new ESLint({ ...options, baseConfig: scopedFiles }),
+  };
+}
 
 function inProject(project, path) {
   const name = relative(project, path);
@@ -276,9 +303,37 @@ async function main(args) {
   for (const [config, targets] of groups) {
     const cwd = config ? dirname(config) : project;
     const options = { cwd, overrideConfigFile: config ?? true, globInputPaths: false };
-    const rules = review && config ? [] : lintConfig;
-    if (review) console.log(`ESLint 규칙 (${targets.length}개 파일): ${config ?? '전역'}`);
-    if (await lintGroup(options, rules, targets, project, findJavascriptProject, results)) failed = true;
+    let rules = lintConfig;
+    let projectTargets = targets;
+    if (review && config) {
+      try {
+        rules = await loadReviewConfig(config);
+      } catch (error) {
+        console.error(`ESLint 설정을 읽을 수 없음 (${config}): ${error.message}`);
+        failed = true;
+        continue;
+      }
+      options.overrideConfigFile = true;
+      const projectOnly = new ESLint({ ...options, baseConfig: rules });
+      const coverage = reviewCoverage(options, rules);
+      projectTargets = [];
+      for (const file of targets) {
+        try {
+          if (await projectOnly.calculateConfigForFile(file) || await coverage.global.isPathIgnored(file)
+            || await coverage.scoped.calculateConfigForFile(file)) {
+            projectTargets.push(file);
+          } else {
+            console.error(`ESLint 검사 미수행 (${file}): 프로젝트 설정에 이 파일에 일치하는 규칙이 없습니다.`);
+            failed = true;
+          }
+        } catch (error) {
+          console.error(`ESLint 실행 실패 (${file}): ${error.message}`);
+          failed = true;
+        }
+      }
+    }
+    if (review) console.log(`ESLint 규칙 (${projectTargets.length}개 파일): ${config ?? '전역'}`);
+    if (projectTargets.length && await lintGroup(options, rules, projectTargets, project, findJavascriptProject, results)) failed = true;
   }
   const formatted = await (await discover.loadFormatter('stylish')).format(results);
   if (formatted) process.stdout.write(formatted);

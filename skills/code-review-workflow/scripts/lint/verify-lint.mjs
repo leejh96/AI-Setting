@@ -34,6 +34,24 @@ function fixture(t, initialFiles) {
 const comparison = 'export function compare(value) { value++; return value == 2; }';
 const tsconfig = '{"compilerOptions":{"target":"ES2022","strict":true},"include":["src"]}';
 
+test('리뷰 모드는 적용할 TS 설정이 없는 파일과 명시적 제외를 구분한다', t => {
+  const f = fixture(t, {
+    'src/check.ts': 'export const value: number = "text";',
+    'generated/skip.ts': 'export const skipped: number = "text";',
+    'scripts/check.js': comparison,
+    'eslint.config.mjs': `export default [
+      { ignores: ['generated/**'] },
+      { files: ['scripts/**/*.js'], rules: { eqeqeq: 'error' } },
+    ];`,
+  });
+  const result = f.runReview('src/check.ts', 'generated/skip.ts', 'scripts/check.js');
+  assert.equal(result.status, 2, result.stderr || result.stdout);
+  assert.match(result.stderr, /검사 미수행 .*check\.ts/);
+  assert.doesNotMatch(result.stderr, /skip\.ts/);
+  assert.match(result.stdout, /skip\.ts[\s\S]*File ignored/);
+  assert.match(result.stdout, /eqeqeq/);
+});
+
 test('전역 규칙으로 검사하며 프로젝트에 설정이나 스크립트를 생성하지 않는다', t => {
   const f = fixture(t, { 'src/sample.js': comparison });
   writeFileSync(join(f.parent, 'eslint.config.mjs'), "export default [{ rules: { 'eqeqeq': 'off' } }];");
@@ -41,6 +59,30 @@ test('전역 규칙으로 검사하며 프로젝트에 설정이나 스크립트
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stdout, /eqeqeq/);
   assert.deepEqual(readdirSync(f.project), ['src']);
+});
+
+test('리뷰 모드는 파일명과 하위 경로의 블록 제외를 실제 설정 경로로 판별한다', t => {
+  const f = fixture(t, {
+    'src/api.generated.ts': 'export const api: number = "generated";',
+    'src/generated/api.ts': 'export const api: number = "generated";',
+    'src/unmatched/api.ts': 'export const api: number = "unmatched";',
+    'src/covered.js': comparison,
+    'eslint.config.ts': `
+      const excluded: string[] = ['**/*.generated.ts', 'generated/**'];
+      export default [
+        { basePath: 'src', files: ['*.ts', 'generated/**/*.ts'], ignores: excluded },
+        { files: ['src/**/*.js'], rules: { eqeqeq: 'error' } },
+      ];
+    `,
+  });
+  const excluded = f.runReview('src/api.generated.ts', 'src/generated/api.ts');
+  assert.equal(excluded.status, 0, excluded.stderr || excluded.stdout);
+  assert.equal((excluded.stdout.match(/File ignored/g) ?? []).length, 2);
+  const mixed = f.runReview('src/unmatched/api.ts', 'src/covered.js');
+  assert.equal(mixed.status, 2, mixed.stderr || mixed.stdout);
+  assert.match(mixed.stderr, /검사 미수행 .*unmatched/);
+  assert.match(mixed.stdout, /eqeqeq/);
+  assert.deepEqual(readdirSync(f.project).sort(), ['eslint.config.ts', 'src']);
 });
 
 test('가까운 프로젝트 설정의 추가 규칙과 파일별 예외를 합성한다', t => {

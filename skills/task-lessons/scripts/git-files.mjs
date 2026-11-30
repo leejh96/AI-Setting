@@ -87,13 +87,12 @@ function readOrigin(commonDir, bare) {
   ];
   const rewrites = [];
   let origin;
+  let configuredBare;
   for (const file of new Set(paths)) {
     for (const { section, subsection, key, value } of configEntries(readIfPresent(file) ?? '')) {
       if (key === 'path' && (section === 'include' || section === 'includeif')) throw new Error(unsupported);
       if (section === 'core' && key === 'worktree') throw new Error(unsupported);
-      if (section === 'core' && key === 'bare' && /^(?:true|on|yes|1)$/iu.test(configValue(value ?? 'true')) !== bare) {
-        throw new Error(unsupported);
-      }
+      if (section === 'core' && subsection === undefined && key === 'bare') configuredBare = configValue(value ?? 'true');
       if (section === 'extensions' && key === 'worktreeconfig'
         && !/^(?:false|off|no|0)$/iu.test(configValue(value ?? 'true'))) throw new Error(unsupported);
       if (section === 'remote' && subsection === 'origin' && key === 'url') origin ??= configValue(value ?? '');
@@ -101,6 +100,11 @@ function readOrigin(commonDir, bare) {
         rewrites.push({ base: subsection, prefix: configValue(value ?? '') });
       }
     }
+  }
+  if (configuredBare !== undefined) {
+    const enabled = /^(?:true|on|yes|[+-]?0*[1-9][0-9]*)$/iu.test(configuredBare);
+    const disabled = /^(?:false|off|no|[+-]?0+)?$/iu.test(configuredBare);
+    if ((!enabled && !disabled) || enabled !== bare) throw new Error(unsupported);
   }
   if (origin === undefined) {
     if (['remotes', 'branches'].some(name => statSync(join(commonDir, name, 'origin'), { throwIfNoEntry: false }))) {

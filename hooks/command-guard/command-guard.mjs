@@ -8,12 +8,21 @@ import { shellCommands } from './shell-commands.mjs';
 const protectedBranches = new Set(['main', 'master', 'develop', 'test', 'prod']);
 const featureBranchRef = /^refs\/heads\/feature\/[\p{L}\p{M}\p{N}._/-]+$/u;
 const literalPushArgument = /^(?!@)[\p{L}\p{M}\p{N}._/:@=+-]+$/u;
-const pushValueOptions = ['--repo', '--receive-pack', '--exec', '--push-option', '-o'];
+const pushValueOptions = ['--repo', '--receive-pack', '--exec', '--push-option', '--recurse-submodules', '-o'];
 const pushLongOptions = [
   ...pushValueOptions.filter(option => option.startsWith('--')),
   '--delete', '--dry-run', '--no-dry-run', '--force', '--force-with-lease', '--force-if-includes',
-  '--mirror', '--no-verify', '--no-verbose', '--prune', '--progress', '--porcelain', '--recurse-submodules',
+  '--mirror', '--no-verify', '--no-verbose', '--prune', '--progress', '--porcelain',
 ];
+const gitWorktreeOptions = ['--discard-changes', '--force', '--delete', '--hard', '--dry-run', '--no-dry-run',
+  '--staged', '--worktree', '--source', '--exclude', '--pathspec-from-file'];
+const commitValueOptions = [
+  '-m', '-F', '-C', '-c', '-t', '--message', '--file', '--reuse-message', '--reedit-message',
+  '--template', '--author', '--date', '--fixup', '--squash', '--trailer', '--pathspec-from-file',
+];
+const commitLongOptions = [...commitValueOptions.filter(option => option.startsWith('--')), '--no-verify'];
+const rsyncValueOptions = ['-e', '-f', '-B', '-M', '-T', '-@', '--rsh', '--rsync-path', '--filter',
+  '--include', '--exclude', '--include-from', '--exclude-from', '--files-from'];
 const shellPrefixes = new Set(['!', '{', 'if', 'then', 'elif', 'else', 'while', 'until', 'do']);
 const commandWrappers = new Set(['command', 'exec', 'env', 'sudo', 'nohup', 'time']);
 const shellExecutables = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
@@ -185,18 +194,20 @@ function worktreeRemove(command, cwd, windows) {
 }
 
 function gitCommand(args, context) {
-  let hookOverride = false;
+  let hookOverride = context.gitConfigOverride;
   let index = 0;
   while (args[index]?.startsWith('-')) {
     const arg = args[index++];
     if (arg === '-c' || arg.startsWith('-c') || arg === '--config-env' || arg.startsWith('--config-env=')) {
       const value = arg === '-c' || arg === '--config-env' ? args[index++]
         : arg.startsWith('-c') ? arg.slice(2) : arg.slice('--config-env='.length);
-      hookOverride ||= /^core\.hookspath(?:=|$)/i.test(value ?? '');
+      hookOverride ||= /^(?:core\.hookspath|include\.path|includeif\..+\.path)(?:=|$)/i.test(value ?? '');
     } else if (['-C', '--git-dir', '--work-tree', '--namespace', '--super-prefix'].includes(arg)) {
       index++;
-    } else if (!/^(?:-C.+|--(?:git-dir|work-tree|namespace|super-prefix|exec-path)=.*|--bare|--no-pager|-P|--paginate|-p|--literal-pathspecs|--no-optional-locks|--no-replace-objects|--no-lazy-fetch)$/.test(arg)) {
+    } else if (/^(?:--help|-h|--version|-v|--exec-path|--html-path|--man-path|--info-path|--list-cmds=.+)$/.test(arg)) {
       return;
+    } else if (!/^(?:-C.+|--(?:git-dir|work-tree|namespace|super-prefix|exec-path|attr-source)=.*|--bare|--no-pager|-P|--paginate|-p|--(?:literal|glob|noglob|icase)-pathspecs|--no-(?:advice|optional-locks|replace-objects|lazy-fetch))$/.test(arg)) {
+      return deny('Git 전역 옵션을 확인할 수 없어 명령을 차단했습니다.');
     }
   }
   const operation = args[index++];
@@ -209,7 +220,7 @@ function gitCommand(args, context) {
       return deny('원격 Git 이력을 강제로 덮어쓰거나 삭제할 수 있습니다.');
     }
     const deleteFlag = flags.has('-d') || flags.has('--delete');
-    const refspecs = operands.slice(1);
+    const refspecs = flags.has('--repo') ? operands : operands.slice(1);
     const deletions = deleteFlag ? refspecs : refspecs.filter(ref => ref.startsWith(':') && ref !== ':')
       .map(ref => ref.slice(1));
     if (deletions.some(ref => protectedBranches.has(ref.replace(/^refs\/heads\//, '')))) {
@@ -226,10 +237,7 @@ function gitCommand(args, context) {
   }
 
   if (operation === 'commit') {
-    const { flags } = options(argumentsAfterOperation, [
-      '-m', '-F', '-C', '-c', '-t', '--message', '--file', '--reuse-message', '--reedit-message',
-      '--template', '--author', '--date', '--fixup', '--squash', '--trailer', '--pathspec-from-file',
-    ], ['-S', '-u']);
+    const { flags } = options(argumentsAfterOperation, commitValueOptions, ['-S', '-u'], commitLongOptions);
     if (hookOverride || flags.has('-n') || flags.has('--no-verify')) {
       return deny('Gitleaks 등 Git 커밋 훅을 우회하는 옵션입니다.');
     }
@@ -238,7 +246,7 @@ function gitCommand(args, context) {
 
   const { flags, operands } = options(argumentsAfterOperation, [
     '-s', '--source', '-b', '-B', '--pathspec-from-file', '-e', '--exclude',
-  ]);
+  ], [], gitWorktreeOptions);
   const forced = flags.has('-f') || flags.has('--force');
   const removingWorktree = operation === 'worktree' && operands[0] === 'remove';
   if (removingWorktree && !forced) {
@@ -253,7 +261,8 @@ function gitCommand(args, context) {
     && !flags.has('--worktree') && !flags.has('-W');
   if ((operation === 'reset' && flags.has('--hard'))
     || (operation === 'restore' && entireTree && !stagedOnly)
-    || (operation === 'checkout' && (forced || entireTree))) {
+    || (operation === 'checkout' && (forced || entireTree))
+    || (operation === 'switch' && (forced || flags.has('--discard-changes')))) {
     return deny('작업 공간의 미커밋 변경이 사라질 수 있습니다.');
   }
   if ((operation === 'branch' && (flags.has('-D') || forced && (flags.has('-d') || flags.has('--delete'))))
@@ -287,13 +296,17 @@ function findDeletes(args) {
 }
 
 function fileCommand(program, args, context) {
-  const { flags, operands } = options(args);
+  const { flags, operands } = options(args, program === 'rsync' ? rsyncValueOptions : []);
   let recursiveTargets;
   if (program === 'rm' && (flags.has('-r') || flags.has('-R') || flags.has('--recursive'))) {
     recursiveTargets = operands;
   } else if (context.windows && ['remove-item', 'ri', 'rm', 'rmdir', 'rd', 'del', 'erase'].includes(program)
-    && args.some(arg => /^(?:-recurse|\/s)$/i.test(arg))) {
-    recursiveTargets = args.filter(arg => !arg.startsWith('-') && !/^\/[sq]$/i.test(arg));
+    && args.some(arg => {
+      if (/^\/(?:q\/?s|s(?:\/?q)?)$/i.test(arg)) return true;
+      const parameter = /^(-[a-z]+)(?::(?:\$true|1))?$/i.exec(arg);
+      return parameter && '-recurse'.startsWith(parameter[1].toLowerCase());
+    })) {
+    recursiveTargets = args.filter(arg => !arg.startsWith('-') && !/^\/(?:[sq]|q\/?s|s\/?q)$/i.test(arg));
   }
   if (recursiveTargets) {
     return deny(recursiveTargets.some(target => broadRemoval(target, context))
@@ -312,9 +325,11 @@ function fileCommand(program, args, context) {
 
 function classifyWords(words, context, depth) {
   let index = 0;
+  let gitConfigOverride = context.gitConfigOverride;
   while (index < words.length) {
     const word = words[index];
     if (shellPrefixes.has(word) || assignment.test(word)) {
+      gitConfigOverride ||= /^GIT_CONFIG(?:_\w+)?=/i.test(word);
       index++;
     } else if (commandWrappers.has(executable(word))) {
       const wrapper = executable(word);
@@ -333,22 +348,36 @@ function classifyWords(words, context, depth) {
   if (index >= words.length) return;
   const program = executable(words[index]);
   const args = words.slice(index + 1);
-  if (program === 'git') return gitCommand(args, context);
-  if (depth < 4 && shellExecutables.has(program)) {
+  if (program === 'git') return gitCommand(args, { ...context, gitConfigOverride });
+  if (shellExecutables.has(program)) {
     const commandFlag = args.findIndex(arg => /^-[a-z]*c[a-z]*$/.test(arg));
-    if (commandFlag !== -1 && args[commandFlag + 1]) return classify(args[commandFlag + 1], context, depth + 1);
+    if (commandFlag !== -1 && args[commandFlag + 1]) {
+      if (depth >= 4) return deny('셸 명령의 중첩을 확인할 수 없습니다.');
+      return classify(args[commandFlag + 1], { ...context, gitConfigOverride }, depth + 1);
+    }
   }
   return fileCommand(program, args, context);
 }
 
 function classify(command, context, depth) {
-  for (const words of shellCommands(command, context.windows)) {
+  const substitutions = [];
+  for (const words of shellCommands(command, context.windows, inner => substitutions.push(inner))) {
     const result = classifyWords(words, context, depth);
     if (result?.decision === 'deny') return result;
+  }
+  for (const inner of substitutions) {
+    if (depth >= 4) return deny('셸 명령 치환의 중첩을 확인할 수 없습니다.');
+    const result = classify(inner, { ...context, command }, depth + 1);
+    if (result.decision === 'deny') return result;
   }
   return { decision: 'allow' };
 }
 
 export function inspectCommand(command, cwd, platform = process.platform) {
-  return classify(command, { command, cwd, windows: platform === 'win32' }, 0);
+  try {
+    return classify(command, { command, cwd, windows: platform === 'win32', gitConfigOverride: false }, 0);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return deny('셸 명령의 구문을 확인할 수 없어 차단했습니다.');
+  }
 }

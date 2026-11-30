@@ -64,6 +64,61 @@ function assertFinished(f, outcome, event) {
   assert.equal(existsSync(f.job), false);
 }
 
+test('finish cleans up the documented Swarm manifest and protects other JSON files', t => {
+  const f = fixture(t, 'folder');
+  f.setStatus('review-ready');
+  writeFileSync(join(f.job, 'prompt-swarm.json'), '{"files":["probe.txt"],"verifier":"verifier"}');
+  const unknown = join(f.job, 'notes.json');
+  writeFileSync(unknown, '{}');
+  const id = f.review();
+  assert.match(f.invoke('finish', f.job, id, '--clean').result.message, /Unreviewed job entry remains: notes.json/);
+  unlinkSync(unknown);
+  assertFinished(f, f.invoke('finish', f.job, id, '--clean'), 'cleaned');
+});
+
+test('a completed ACP turn remains reviewable after requested SIGTERM and blank stdout lines', {
+  skip: process.platform === 'win32', timeout: 15_000,
+}, t => {
+  const mock = `
+    const { createInterface } = require('node:readline');
+    setInterval(() => {}, 1000);
+    createInterface({ input: process.stdin }).on('line', line => {
+      const message = JSON.parse(line);
+      const options = [
+        { id: 'model', currentValue: 'gemini-4-hydrogen' },
+        { id: 'thought_level', currentValue: 'high' },
+        { id: 'mode', currentValue: 'default' },
+      ];
+      const replies = {
+        initialize: { protocolVersion: 1 },
+        'session/new': { sessionId: 'fixture', configOptions: options },
+        'session/prompt': { stopReason: 'end_turn' },
+      };
+      if (replies[message.method]) {
+        process.stdout.write('  ' + String.fromCharCode(10));
+        process.stdout.write(JSON.stringify({ id: message.id, result: replies[message.method] }) + String.fromCharCode(10));
+      }
+    });
+  `;
+  const f = fixture(t, 'folder', { preloadFor: { start: `
+    import cp from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const spawn = cp.spawn, execFile = cp.execFile;
+    cp.spawn = (file, args, options) => args[0] === 'acp'
+      ? spawn(process.execPath, ['-e', ${JSON.stringify(mock)}], options) : spawn(file, args, options);
+    cp.execFile = (file, args, options, callback) => args[0] === '-p'
+      ? execFile(process.execPath, ['-p', '"fixture quota"'], options, callback) : execFile(file, args, options, callback);
+    syncBuiltinESMExports();
+  ` } });
+  const prompt = join(f.job, 'prompt.txt');
+  writeFileSync(prompt, 'Synthetic prompt');
+  const run = f.invoke('start', f.job, prompt);
+  assert.equal(run.code, 0, JSON.stringify(run.result));
+  assert.equal(run.result.event, 'review-ready');
+  assert.equal(run.result.workerPid, null);
+  assert.ok(f.review());
+});
+
 test('finish preserves additional worktrees and removes only the reviewed Git worktree', t => {
   const f = fixture(t, 'git');
   f.setStatus('review-ready');

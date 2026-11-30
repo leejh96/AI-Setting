@@ -20,6 +20,8 @@ for hook_runtime_file in secret-checker.mjs gitleaks.toml; do
   cp "hooks/prompt-secret-checker/$hook_runtime_file" "$codex_hook_target/" || exit 1
   cp "hooks/prompt-secret-checker/$hook_runtime_file" "$gemini_hook_target/" || exit 1
 done
+cp hooks/run-node.sh "$codex_hook_target/" || exit 1
+cp hooks/run-node.sh "$gemini_hook_target/" || exit 1
 cp "hooks/prompt-secret-checker/codex/codex-secret-checker.mjs" "$codex_hook_target/codex/" || exit 1
 cp "hooks/prompt-secret-checker/gemini/gemini-secret-checker.mjs" "$gemini_hook_target/gemini/" || exit 1
 ```
@@ -49,7 +51,7 @@ PATH를 변경했다면 앱과 터미널을 완전히 종료하고 다시 실행
 
 ## Codex 프롬프트 훅 등록
 
-현재 Node와 훅 스크립트의 절대 경로가 들어간 JSON을 생성합니다.
+Node 실행기와 훅 스크립트의 절대 경로가 들어간 JSON을 생성합니다. 실행기는 호출할 때 PATH, nvm 기본 버전, Homebrew 경로에서 Node.js 22 이상을 찾습니다.
 
 ```bash
 node "$codex_hook_target/codex/codex-secret-checker.mjs" --print-config
@@ -63,16 +65,14 @@ Codex를 다시 시작하고 CLI의 `/hooks`에서 명령과 출처를 검토해
 프로젝트에 적용했다면 프로젝트 자체도 신뢰되어야 합니다. 훅 정의가 바뀌면 다시 검토하고 신뢰를 등록합니다.
 검토를 건너뛰는 옵션을 일상 설정에 추가하지 않습니다.
 
-Codex 검사기는 기본적으로 PATH에서 Gitleaks를 찾습니다.
-앱 환경에서 찾지 못한다면 앱의 PATH를 확인하거나 훅 명령에 `AI_SETTING_GITLEAKS_BIN`의 절대 경로를 지정합니다.
+두 도구의 검사기는 Homebrew와 PATH에서 Gitleaks를 찾습니다. 다른 설치 경로를 사용하면 설정을 생성할 때 `AI_SETTING_GITLEAKS_BIN`에 실행 파일의 절대 경로를 지정합니다.
 
 ## Antigravity 프롬프트 훅 등록
 
-설정 생성기는 기본 Gitleaks 경로로 `/opt/homebrew/bin/gitleaks`를 넣습니다.
-실제 설치 경로를 사용하도록 아래처럼 생성합니다. Intel Mac 등 다른 설치 경로에서도 같은 방법을 사용합니다.
+설정은 다음 명령으로 생성합니다. Gitleaks 경로를 고정하려면 명령 앞에 `AI_SETTING_GITLEAKS_BIN="<절대 경로>"`를 추가합니다.
 
 ```bash
-AI_SETTING_GITLEAKS_BIN="$(command -v gitleaks)" node "$gemini_hook_target/gemini/gemini-secret-checker.mjs" --print-config
+node "$gemini_hook_target/gemini/gemini-secret-checker.mjs" --print-config
 ```
 
 기존 `~/.gemini/config/hooks.json` 전체를 백업하고 기존 훅을 유지하면서 출력된 설정을 병합합니다.
@@ -101,4 +101,4 @@ CLI에서 확인한 결과와 데스크톱 앱에서 확인한 결과를 구분�
 ## 갱신
 
 [공통 갱신 절차](../../README.md#지침-갱신하기)에 따라 최신 내용을 받습니다.
-Node나 설치본 경로가 바뀌면 설정을 다시 생성하고 등록·검증합니다.
+훅 설치 위치나 설정에 지정한 Gitleaks 경로가 바뀌면 설정을 다시 생성하고 등록·검증합니다.

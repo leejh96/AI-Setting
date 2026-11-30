@@ -7,7 +7,7 @@
 | `.js`, `.jsx`, `.mjs`, `.cjs` | `@eslint/js` 권장 규칙과 `eqeqeq`, `no-self-compare`, `no-console`, `array-callback-return`, `no-promise-executor-return`, 처리되지 않은 Promise |
 | `.ts`, `.tsx`, `.mts`, `.cts` | `@eslint/js`와 `typescript-eslint` 권장 규칙, `eqeqeq`, `no-self-compare`, `no-console`, `array-callback-return`, `no-promise-executor-return`, TypeScript 타입 오류, 처리되지 않은 Promise. `no-var`는 TypeScript 호환 설정에서 적용합니다. |
 
-리뷰 워크플로우는 프로젝트 린트 명령을 우선합니다. 프로젝트 명령이 없으면 설치된 실행기에 `--review`를 붙여 호출합니다. 리뷰 모드는 파일마다 가장 가까운 프로젝트 `eslint.config.*`가 있으면 그 설정만 사용하고, 프로젝트 설정이 없으면 전역 규칙을 적용합니다. 프로젝트 설정으로 제외되거나 일치하는 설정이 없는 파일의 진단은 검사 범위에 반영하세요.
+리뷰 워크플로우는 프로젝트 린트 명령을 우선합니다. 프로젝트 명령이 없으면 설치된 실행기에 `--review`를 붙여 호출합니다. 리뷰 모드는 파일마다 가장 가까운 프로젝트 `eslint.config.*`가 있으면 그 설정만 사용하고, 프로젝트 설정이 없으면 전역 규칙을 적용합니다. 전역 제외나 해당 파일에 적용될 규칙 블록의 `ignores`로 검사에서 빠진 파일은 제외 경고를 출력합니다. 경로·확장자에 일치하는 설정이 없으면 검사 미수행으로 보고하고 종료 코드 2를 반환합니다.
 
 프로젝트 루트에서 실행기 절대 경로와 검사할 파일을 전달합니다. 파일 경로는 프로젝트 루트를 기준으로 해석합니다.
 
@@ -28,6 +28,8 @@ export default [
   { files: ['scripts/**/*.js'], rules: { eqeqeq: 'off' } },
 ];
 ```
+
+이 설정으로 TypeScript 파일도 리뷰하려면 해당 경로에 맞는 `files` 블록과 TypeScript 파서 설정을 추가합니다.
 
 ## 처리되지 않은 Promise 검사
 

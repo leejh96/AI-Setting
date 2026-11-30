@@ -1,13 +1,13 @@
 # 터미널 명령 검사 훅 설치 (macOS)
 
-저장소 루트에서 사용할 도구의 명령을 실행합니다. 먼저 기존 등록 파일과 별도 수정한 설치본을 접근이 제한된 위치에 백업합니다. `--print-config`는 현재 Node 실행 파일과 복사본의 절대 경로가 포함된 JSON을 출력합니다.
+저장소 루트에서 사용할 도구의 명령을 실행합니다. 먼저 기존 등록 파일과 별도 수정한 설치본을 접근이 제한된 위치에 백업합니다. `--print-config`는 Node 실행기와 훅 복사본의 절대 경로가 포함된 JSON을 출력합니다. 실행기는 호출할 때 PATH, nvm 기본 버전, Homebrew 경로에서 Node.js 22 이상을 찾습니다.
 
 ## Codex
 
 ```sh
 codex_guard_dir="${CODEX_HOME:-$HOME/.codex}/hooks/command-guard"
 mkdir -p "$codex_guard_dir/codex" || exit 1
-cp hooks/command-guard/command-guard.mjs hooks/command-guard/hook-cli.mjs hooks/command-guard/shell-commands.mjs "$codex_guard_dir/" || exit 1
+cp hooks/command-guard/command-guard.mjs hooks/command-guard/hook-cli.mjs hooks/command-guard/shell-commands.mjs hooks/run-node.sh "$codex_guard_dir/" || exit 1
 cp hooks/command-guard/codex/codex-command-guard.mjs "$codex_guard_dir/codex/" || exit 1
 node "$codex_guard_dir/codex/codex-command-guard.mjs" --print-config
 ```
@@ -19,7 +19,7 @@ node "$codex_guard_dir/codex/codex-command-guard.mjs" --print-config
 ```sh
 antigravity_guard_dir="$HOME/.gemini/config/hooks/command-guard"
 mkdir -p "$antigravity_guard_dir/gemini" || exit 1
-cp hooks/command-guard/command-guard.mjs hooks/command-guard/hook-cli.mjs hooks/command-guard/shell-commands.mjs "$antigravity_guard_dir/" || exit 1
+cp hooks/command-guard/command-guard.mjs hooks/command-guard/hook-cli.mjs hooks/command-guard/shell-commands.mjs hooks/run-node.sh "$antigravity_guard_dir/" || exit 1
 cp hooks/command-guard/gemini/gemini-command-guard.mjs "$antigravity_guard_dir/gemini/" || exit 1
 node "$antigravity_guard_dir/gemini/gemini-command-guard.mjs" --print-config
 ```

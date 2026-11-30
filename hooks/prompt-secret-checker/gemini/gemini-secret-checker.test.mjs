@@ -71,7 +71,7 @@ test('이벤트의 빈 입력도 기록 대신 사용하며 입력을 구할 수
   assert.deepEqual(empty.output, { injectSteps: [] });
   assert.deepEqual(empty.trace, [{ hash: hash('') }]);
   const missing = run(undefined);
-  assert.match(missing.output.injectSteps[0].ephemeralMessage, /검사를 완료하지 못했습니다/);
+  assert.match(missing.output.injectSteps[0].systemMessage.systemMessage, /검사를 완료하지 못했습니다/);
   assert.deepEqual(missing.trace, []);
 });
 
@@ -114,7 +114,7 @@ test('합성 시크릿·검사 오류는 원문 없이 경고하며 최신 입�
   for (const overrides of [{}, { SCAN_STATUS: '1' }]) {
     const result = run(`malformed old history\n${user('fixture-secret latest')}`, overrides);
     assert.equal(result.output.injectSteps.length, 1);
-    assert.match(result.output.injectSteps[0].ephemeralMessage, /보안 경고/);
+    assert.match(result.output.injectSteps[0].systemMessage.systemMessage, /보안 경고/);
     assert.ok(!JSON.stringify(result.output).includes('fixture-secret'));
   }
 });
@@ -133,7 +133,7 @@ test('완성된 짧은 줄과 여러 청크에 걸친 줄이 섞여도 최신 UT
 test('사용자 입력 없음과 손상된 대화 기록은 검사 실패 경고를 반환한다', () => {
   for (const transcript of ['', '{}', 'malformed', 'null', '\n{}\n', '\n\n\n', '{}\n \n', `${user('fixture-secret')}\nmalformed`, `${user('fixture-secret')}\nnull`]) {
     const result = run(transcript);
-    assert.match(result.output.injectSteps[0].ephemeralMessage, /검사를 완료하지 못했습니다/);
+    assert.match(result.output.injectSteps[0].systemMessage.systemMessage, /검사를 완료하지 못했습니다/);
     assert.equal(result.trace.filter((entry) => entry.hash).length, 0);
   }
 });
@@ -150,7 +150,7 @@ for (const mode of ['many-short', 'mixed']) {
     assert.ok(result.trace.filter(entry => entry.read).length > 8);
     assert.equal(result.trace.filter(entry => entry.closed).length, 1);
     const malformed = run(`${user('fixture-secret current')}\r\nmalformed\r\n${suffix}`);
-    assert.match(malformed.output.injectSteps[0].ephemeralMessage, /검사를 완료하지 못했습니다/);
+    assert.match(malformed.output.injectSteps[0].systemMessage.systemMessage, /검사를 완료하지 못했습니다/);
     assert.equal(malformed.trace.filter(entry => entry.hash).length, 0);
     assert.equal(malformed.trace.filter(entry => entry.closed).length, 1);
   });
@@ -158,7 +158,7 @@ for (const mode of ['many-short', 'mixed']) {
 
 test('짧게 읽힌 기록은 검사기에 보내지 않고 파일을 닫은 뒤 경고한다', () => {
   const result = run(user('fixture-secret current'), { TRANSCRIPT_SHORT_READ: '1' });
-  assert.match(result.output.injectSteps[0].ephemeralMessage, /검사를 완료하지 못했습니다/);
+  assert.match(result.output.injectSteps[0].systemMessage.systemMessage, /검사를 완료하지 못했습니다/);
   assert.equal(result.trace.filter(entry => entry.hash).length, 0);
   assert.equal(result.trace.filter(entry => entry.closed).length, 1);
 });

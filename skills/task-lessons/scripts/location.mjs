@@ -83,7 +83,16 @@ function gitIdentity(directory, readGit, visited = []) {
 function storageRoot() {
   const installedSkill = dirname(dirname(fileURLToPath(import.meta.url)));
   const antigravitySuffix = sep + join('.gemini', 'config', 'skills', 'task-lessons');
-  if (installedSkill.endsWith(antigravitySuffix)) return join(installedSkill, 'lessons');
+  const suffix = installedSkill.slice(-antigravitySuffix.length);
+  if (suffix === antigravitySuffix) return join(installedSkill, 'lessons');
+  if (suffix.toLowerCase() === antigravitySuffix) {
+    const standardPath = installedSkill.slice(0, -antigravitySuffix.length) + antigravitySuffix;
+    try {
+      if (realpathSync.native(standardPath) === realpathSync.native(installedSkill)) return join(installedSkill, 'lessons');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
 
   const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
   const directory = process.env.CODEX_LESSONS_DIR || join(codexHome, 'skills', 'task-lessons', 'lessons');

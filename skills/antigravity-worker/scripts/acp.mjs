@@ -27,7 +27,9 @@ export function connect(agy, cwd, profile, serverLog, stderrLog, onUpdate) {
   const pending = new Map();
   const commands = new Map();
   const commandUpdates = new EventEmitter();
-  const exited = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
+  const exited = new Promise(resolve => {
+    child.once('close', (code, signal) => resolve({ code, signal }));
+  });
 
   function fail(error) {
     failure ??= error;
@@ -51,6 +53,7 @@ export function connect(agy, cwd, profile, serverLog, stderrLog, onUpdate) {
   output.on('error', fail);
   output.on('close', () => fail(new Error('ACP output closed.')));
   output.on('line', line => {
+    if (!line.trim()) return;
     try {
       const message = JSON.parse(line);
       if (message.method && 'id' in message) {
@@ -99,9 +102,11 @@ export function connect(agy, cwd, profile, serverLog, stderrLog, onUpdate) {
     child.stdin.end();
     const result = await Promise.race([exited, delay(5_000, null, { ref: false })]);
     if (result) return result;
-    child.kill('SIGTERM');
+    const requestedTermination = child.kill('SIGTERM');
     const terminated = await Promise.race([exited, delay(5_000, null, { ref: false })]);
-    if (terminated) return terminated;
+    if (terminated) {
+      return { ...terminated, terminatedForShutdown: requestedTermination && terminated.signal === 'SIGTERM' };
+    }
     child.kill('SIGKILL');
     const killed = await Promise.race([exited, delay(5_000, null, { ref: false })]);
     if (killed) return killed;

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, rmdirSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { readInstallFile, replaceInstallFile } from './install-file.mjs';
 
@@ -21,13 +21,15 @@ function permissionLists(config, keys, path) {
   return section;
 }
 
-function coversFolder(rule, folder, actions) {
+function coversFolder(rule, folder, actions, includeRecursiveGlob = false) {
   const match = /^(read_file|write_file)\((.+)\)$/su.exec(rule.trim());
   if (!match || !actions.includes(match[1])) return false;
   const target = match[2];
   if (target === '*') return true;
+  if (includeRecursiveGlob && target === '**') return true;
   if (!isAbsolute(target)) return false;
-  const suffix = relative(target, folder);
+  const base = includeRecursiveGlob && /(?:^|[/\\])\*\*$/.test(target) ? resolve(target, '..') : target;
+  const suffix = relative(base, folder);
   return suffix !== '..' && !suffix.startsWith(`..${sep}`) && !isAbsolute(suffix);
 }
 
@@ -45,7 +47,7 @@ function updatePermission(path, keys, folder, action, label, previousFolder) {
   const fileActions = ['read_file', 'write_file'];
   const restricted = action === 'write_file' ? fileActions : ['read_file'];
   for (const key of ['deny', 'ask']) {
-    if (lists[key]?.some(rule => coversFolder(rule, folder, restricted))) {
+    if (lists[key]?.some(rule => coversFolder(rule, folder, restricted, true))) {
       throw new Error(`기존 ${key} 규칙이 ${folder} 접근에 적용됩니다 (${path}).`);
     }
   }

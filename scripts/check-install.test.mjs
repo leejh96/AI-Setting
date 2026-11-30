@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
@@ -14,6 +14,30 @@ const workflow = join('skills', 'code-review-workflow');
 const lint = join(workflow, 'scripts', 'lint');
 const syncWorkflow = join(repo, 'scripts', 'sync-code-review-workflow.mjs');
 const lintFiles = ['eslint.config.mjs', 'lint.mjs', 'package.json', 'package-lock.json'];
+
+test('macOS Node 실행기는 Homebrew nvm을 찾고 훅 표준 입력을 보존한다', {
+  skip: process.platform !== 'darwin',
+}, t => {
+  const home = mkdtempSync(join(tmpdir(), 'ai-setting-brew-nvm-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const brew = join(home, 'brew prefix');
+  const library = join(brew, 'opt', 'nvm', 'nvm.sh');
+  mkdirSync(dirname(library), { recursive: true });
+  writeFileSync(library, [
+    'if IFS= read -r line; then exit 42; fi',
+    'nvm() { [ "$*" = "which default" ] && printf "%s\\n" "$FIXTURE_NODE"; }',
+  ].join('\n'));
+  const script = 'process.stdout.write(process.execPath + "\\n"); process.stdin.pipe(process.stdout);';
+  const result = spawnSync('/bin/sh', [join(repo, 'hooks', 'run-node.sh'), '-e', script], {
+    input: 'hook input\n', encoding: 'utf8',
+    env: {
+      ...process.env, HOME: home, NVM_DIR: join(home, '.nvm'), AI_SETTING_NODE_BIN: '',
+      HOMEBREW_PREFIX: brew, FIXTURE_NODE: process.execPath, PATH: '/usr/bin:/bin',
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, process.execPath + '\nhook input\n');
+});
 
 for (const hook of ['command-guard', 'prompt-secret-checker']) {
   test(`${hook} 설치 안내는 복사 실패 뒤 다음 단계로 넘어가지 않는다`, () => {
@@ -60,7 +84,10 @@ test('Git 설치 점검은 다른 작업 트리의 설정을 배제하고 현재
   const install = join(fixture, 'installed-hook');
   const scanner = join(fixture, process.platform === 'win32' ? 'gitleaks.exe' : 'gitleaks');
   const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
-  const env = { ...cleanEnv, GIT_CONFIG_GLOBAL: join(fixture, 'gitconfig'), AI_SETTING_GITLEAKS_BIN: scanner };
+  const env = {
+    ...cleanEnv, GIT_CONFIG_GLOBAL: join(fixture, 'gitconfig'), AI_SETTING_GITLEAKS_BIN: scanner,
+    AI_SETTING_NODE_BIN: process.execPath,
+  };
   const run = (command, args, vars = env) => spawnSync(command, args, { env: vars, encoding: 'utf8', timeout: 10_000, windowsHide: true });
   const git = (...args) => {
     const result = run('git', args);
@@ -71,12 +98,13 @@ test('Git 설치 점검은 다른 작업 트리의 설정을 배제하고 현재
     git('-C', dir, 'init', '--quiet');
   }
   for (const path of ['scripts/check-install.mjs', 'scripts/check-install-runtime.mjs', 'scripts/install-file.mjs',
-    'hooks/command-guard/shell-commands.mjs', 'hooks/commit-secret-checker']) {
+    'hooks/run-node.sh', 'hooks/commit-secret-checker']) {
     const destination = join(current, path);
     mkdirSync(dirname(destination), { recursive: true });
     cpSync(join(repo, path), destination, { recursive: true });
   }
   cpSync(join(repo, 'hooks', 'commit-secret-checker'), install, { recursive: true });
+  cpSync(join(repo, 'hooks', 'run-node.sh'), join(install, 'run-node.sh'));
   writeFileSync(scanner, '', { mode: 0o700 });
   git('config', '--global', 'core.hooksPath', install);
   git('-C', other, 'config', '--local', 'core.hooksPath', join(other, 'other-hooks'));
@@ -87,6 +115,30 @@ test('Git 설치 점검은 다른 작업 트리의 설정을 배제하고 현재
   const result = check();
   assert.equal(result.status, 1);
   assert.match(result.stdout, /확인 필요 {2}Git 이 저장소의 pre-commit 경로/);
+});
+
+test('심볼릭 링크로 실행한 동기화 도구도 인자를 검사하고 도움말은 설정을 쓰지 않는다', {
+  skip: process.platform === 'win32',
+}, t => {
+  const home = mkdtempSync(join(tmpdir(), 'ai-setting-sync-cli-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  for (const name of ['compare-before-after', 'task-lessons', 'code-review-workflow', 'antigravity-lint-permission']) {
+    const launcher = join(home, name + '.mjs');
+    symlinkSync(join(repo, 'scripts', 'sync-' + name + '.mjs'), launcher);
+    const run = arg => spawnSync(process.execPath, [launcher, arg], {
+      env: { ...process.env, HOME: home, CODEX_HOME: join(home, '.codex'), USERPROFILE: home }, encoding: 'utf8',
+    });
+    const invalid = run('--invalid');
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stdout + invalid.stderr, /사용법/u);
+    if (name === 'antigravity-lint-permission') {
+      const help = run('--help');
+      assert.equal(help.status, 0);
+      assert.match(help.stdout, /사용법/u);
+    }
+  }
+  assert.equal(existsSync(join(home, '.gemini')), false);
+  assert.equal(existsSync(join(home, '.codex')), false);
 });
 
 test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오류를 구분한다', t => {
@@ -101,6 +153,7 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   writeFileSync(scanner, '', { mode: 0o700 });
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: codex, AI_SETTING_GITLEAKS_BIN: scanner,
+    AI_SETTING_NODE_BIN: process.execPath,
     GIT_CONFIG_GLOBAL: join(home, '.gitconfig'), GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: commit,
   };
@@ -109,6 +162,7 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   const git = run('git', ['config', '--global', 'core.hooksPath', commit]);
   assert.equal(git.status, 0, git.stderr);
   cpSync(join(repo, 'hooks', 'commit-secret-checker'), commit, { recursive: true });
+  cpSync(join(repo, 'hooks', 'run-node.sh'), join(commit, 'run-node.sh'));
   for (const [base, adapter, guide] of [[codex, 'codex', join(codex, 'AGENTS.md')],
     [gemini, 'gemini', join(home, '.gemini', 'GEMINI.md')]]) {
     mkdirSync(base, { recursive: true });
@@ -116,13 +170,17 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
     cpSync(join(repo, 'skills'), join(base, 'skills'), {
       recursive: true,
       filter: path => path !== join(repo, workflow)
+        && !path.endsWith('.test.mjs')
         && (adapter === 'codex' || path !== join(repo, 'skills', 'antigravity-worker')),
     });
     const config = adapter === 'codex' ? { hooks: {} } : {};
     for (const [folder, entry] of [['prompt-secret-checker', 'secret-checker'], ['command-guard', 'command-guard']]) {
       const destination = join(base, 'hooks', folder);
       const source = join(repo, 'hooks', folder);
-      cpSync(source, destination, { recursive: true });
+      cpSync(source, destination, { recursive: true, filter: path =>
+        path !== join(source, adapter === 'codex' ? 'gemini' : 'codex') && !/\.(?:md|test\.mjs)$/u.test(path),
+      });
+      if (process.platform !== 'win32') cpSync(join(repo, 'hooks', 'run-node.sh'), join(destination, 'run-node.sh'));
       const result = run(process.execPath, [join(destination, adapter, `${adapter}-${entry}.mjs`), '--print-config']);
       assert.equal(result.status, 0, result.stderr);
       const generated = JSON.parse(result.stdout);
@@ -137,6 +195,25 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   assert.equal(synced.status, 0, synced.stdout + synced.stderr);
   const healthy = scan();
   assert.equal(healthy.status, 0, healthy.stdout + healthy.stderr);
+  if (process.platform !== 'win32') {
+    const runner = join(codex, 'hooks', 'command-guard', 'run-node.sh');
+    const originalRunner = readFileSync(runner);
+    for (const damage of ['missing', 'modified']) {
+      if (damage === 'missing') rmSync(runner);
+      else writeFileSync(runner, '# fixture divergence\n');
+      const result = scan('codex');
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(result.stdout, /Codex command-guard · Node 실행기\r?\n {2}- run-node\.sh (누락|내용 불일치)/);
+      assert.doesNotMatch(result.stdout, /Codex command-guard · GUI 환경 Node\.js/);
+    }
+    writeFileSync(runner, originalRunner);
+    env.AI_SETTING_NODE_BIN = join(home, 'missing node');
+    const unresolved = scan('codex');
+    assert.equal(unresolved.status, 1, unresolved.stdout);
+    assert.match(unresolved.stdout, /일치 {2}Codex command-guard · Node 실행기/);
+    assert.match(unresolved.stdout, /확인 필요 {2}Codex command-guard · GUI 환경 Node\.js/);
+    env.AI_SETTING_NODE_BIN = process.execPath;
+  }
   const reviewStages = ['scope', 'behavior', 'code-quality', 'security', 'compatibility', 'verification'];
   for (const base of [codex, gemini]) {
     for (const stage of reviewStages) {
@@ -157,8 +234,11 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   const unrelated = join(codex, 'skills', 'personal-skill');
   mkdirSync(unrelated);
   writeFileSync(join(unrelated, 'SKILL.md'), 'user skill');
-  writeFileSync(join(codex, 'skills', 'task-lessons', 'scripts', 'location.ps1.bak'), 'backup');
   assert.equal(scan().status, 0);
+  const surplus = join(codex, 'skills', 'task-lessons', 'scripts', 'location.ps1.bak');
+  writeFileSync(surplus, 'backup');
+  assert.match(scan('codex').stdout, /location\.ps1\.bak 잉여 파일/);
+  rmSync(surplus);
 
   const retired = [
     [codex, 'task-lessons/scripts/location.ps1'],
@@ -268,6 +348,18 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   }
 
   const guard = config.hooks.PreToolUse[0];
+  const registered = guard.hooks[0].command;
+  for (const command of [registered + '; echo later', registered + ' > ignored', 'true || ' + registered, registered + " '"]) {
+    guard.hooks[0].command = command;
+    writeFileSync(codexConfig, JSON.stringify(config));
+    assert.match(scan('codex').stdout, /PreToolUse\r?\n {2}- 등록 누락/);
+  }
+  guard.hooks[0].command = registered;
+  for (const matcher of [undefined, '.*']) {
+    guard.matcher = matcher;
+    writeFileSync(codexConfig, JSON.stringify(config));
+    assert.match(scan('codex').stdout, /matcher 불일치/);
+  }
   guard.matcher = '^OtherTool$';
   guard.hooks[0].enabled = false;
   config.hooks.PreToolUse.push(guard);

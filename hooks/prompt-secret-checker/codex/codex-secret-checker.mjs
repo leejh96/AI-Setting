@@ -1,17 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { getPromptScanWarning } from '../secret-checker.mjs';
+import process from 'node:process';
+import { getPromptScanWarning, promptHookCommand } from '../secret-checker.mjs';
 
 function block(reason) {
   process.stdout.write(`${JSON.stringify({ decision: 'block', reason, systemMessage: reason })}\n`);
 }
 
 function printConfig() {
-  const quote = process.platform === 'win32'
-    ? (value) => `'${value.replaceAll('\\', '/').replace(/['\u2018-\u201b]/g, (char) => char + char)}'`
-    : (value) => `'${value.replaceAll("'", "'\\''")}'`;
-  const invocation = `${quote(process.execPath)} ${quote(fileURLToPath(import.meta.url))}`;
-  const command = process.platform === 'win32' ? `& ${invocation}` : invocation;
+  const command = promptHookCommand(import.meta.url, false);
   process.stdout.write(`${JSON.stringify({
     description: '사용자 입력의 시크릿 후보를 Gitleaks로 검사합니다.',
     hooks: {

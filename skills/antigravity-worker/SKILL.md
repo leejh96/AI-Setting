@@ -41,7 +41,7 @@ Codex 기본 작업 경로인 `$CODEX_HOME/antigravity-worker/worktrees/`에 쓰
 
 ## Swarm 편집
 
-- 사용자가 Swarm 편집을 요청한 경우 `--edit --swarm <manifest>`를 사용합니다. 작업 폴더의 상대 파일 경로와 보드에서 완료를 보고할 작업자 이름을 UTF-8 JSON으로 적습니다. `verifier`는 소문자로 시작하는 1~64자의 문자열이며, 소문자·숫자·하이픈을 사용할 수 있습니다. 작업 폴더를 정리할 때 함께 제거되도록 `job` 바로 아래의 `prompt-swarm.txt` 등에 `{"files":["src/rules.js","tests/rules.test.js"],"verifier":"verifier"}` 형태로 저장하고 절대 경로를 인수로 전달합니다. 해당 턴에 필요한 파일만 적습니다. 새 파일은 부모 디렉터리가 있어야 합니다.
+- 사용자가 Swarm 편집을 요청한 경우 `--edit --swarm <manifest>`를 사용합니다. 작업 폴더의 상대 파일 경로와 보드에서 완료를 보고할 작업자 이름을 UTF-8 JSON으로 적습니다. `verifier`는 소문자로 시작하는 1~64자의 문자열이며, 소문자·숫자·하이픈을 사용할 수 있습니다. 작업을 정리할 때 함께 제거되도록 `job` 바로 아래의 `prompt-swarm.json`에 `{"files":["src/rules.js","tests/rules.test.js"],"verifier":"verifier"}` 형태로 저장하고 절대 경로를 인수로 전달합니다. 해당 턴에 필요한 파일만 적습니다. 새 파일은 부모 디렉터리가 있어야 합니다.
 - 새 Swarm은 `/swarm`으로 시작합니다. 같은 Swarm을 이어갈 때에는 기존 작업자를 재개하도록 지시합니다. 프롬프트에 검증 담당자는 완료 후 `@coordinator [done]`, 작업자는 진행이 막히면 `@coordinator [blocked]`로 보드에 보고하도록 적습니다.
 - 실행기는 작업별 Antigravity 프로필을 하위 프로세스에도 전달하고, 목록의 파일에 대한 쓰기 규칙을 작업별 프로필에 등록합니다. 원래의 승인·거부 규칙은 그대로 적용됩니다. 서버 종료가 확인되면 추가한 쓰기 규칙을 정리합니다. 등록 도중이나 종료 후에 권한 복구가 실패하면 `cleanup-needed`로 기록하고 잠금을 유지합니다. 이때 현재 작업 프로필과 `turn/swarm-config-*.bak`이 있는지 확인합니다.
 - `swarm-waiting` 중에는 `swarm-post`와 상태를 계속 확인합니다. 지정한 검증자의 완료 보고, 작업자의 차단 보고, 권한 거부, ACP 연결 종료, 취소 또는 15분 대기 한도가 확인되면 대기를 끝냅니다. 검증자의 완료 보고를 받았고 권한 거부 없이 서버가 정상 종료한 경우에만 `review-ready`로 기록합니다.

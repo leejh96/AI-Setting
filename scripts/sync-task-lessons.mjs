@@ -5,13 +5,14 @@ import {
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import process from 'node:process';
-import { URL, pathToFileURL } from 'node:url';
+import { URL } from 'node:url';
 import { syncAntigravityFolderPermission } from './antigravity-permission.mjs';
 import { syncCodexDirectoryPermission } from './codex-directory-permission.mjs';
-import { ensureInstallDirectory, readInstallFile, replaceInstallFile, sameInstallPath } from './install-file.mjs';
+import { ensureInstallDirectory, isMainModule, readInstallFile, replaceInstallFile, sameInstallPath } from './install-file.mjs';
 
 const source = new URL('../skills/task-lessons/', import.meta.url);
 const skillFiles = ['SKILL.md', 'references/storage.md', 'scripts/git-files.mjs', 'scripts/location.mjs'];
+const metadata = new Set(['.ds_store', 'thumbs.db', 'desktop.ini', '.legacy-migration-complete']);
 
 function planMigration(legacy, lessons) {
   const directories = [];
@@ -21,7 +22,9 @@ function planMigration(legacy, lessons) {
     const current = lstatSync(to, { throwIfNoEntry: false });
     if (old.isDirectory() && (!current || current.isDirectory())) {
       directories.push({ from, to });
-      for (const name of readdirSync(from)) inspect(join(from, name), join(to, name));
+      for (const name of readdirSync(from)) {
+        if (!metadata.has(name.toLowerCase())) inspect(join(from, name), join(to, name));
+      }
       return;
     }
     if (!old.isFile() || (current && (!current.isFile() || !readFileSync(from).equals(readFileSync(to))))) {
@@ -94,7 +97,7 @@ export async function* syncTaskLessons({
     const contents = readFileSync(new URL(file, source));
     const original = readInstallFile(path);
     const updated = !original?.equals(contents);
-    const backup = updated ? replaceInstallFile(path, original, contents, 'task-lessons-sync') : undefined;
+    const backup = updated ? replaceInstallFile(path, original, contents, 'task-lessons-sync', join(base, 'ai-setting-backups')) : undefined;
     yield { path, added: updated, backup };
   }
 
@@ -114,19 +117,24 @@ async function main(args) {
     throw new Error('사용법: node scripts/sync-task-lessons.mjs [codex|antigravity]');
   }
   for (const tool of args.length ? args : tools) {
-    for await (const item of syncTaskLessons({ tool })) {
-      if (item.custom) console.log(`${tool} 사용자 지정 교훈 경로 사용 (${item.path})`);
-      else if (item.migrated !== undefined) console.log(`${tool} 교훈 ${item.migrated}개 이전, 저장 경로 확인 (${item.path})`);
-      else if (item.storage) console.log(`${tool} 저장 경로 확인 (${item.path})`);
-      else if (item.retired) console.log(`${tool} 이전 PowerShell 실행 파일 정리 (${item.path})`);
-      else console.log(`${tool} ${item.added ? '갱신' : '기존 항목 확인'} (${item.path})`);
-      if (item.preserved) console.log(`이전 원본 보존 (${item.preserved})`);
-      if (item.backup) console.log(`변경 전 백업 (${item.backup})`);
+    try {
+      for await (const item of syncTaskLessons({ tool })) {
+        if (item.custom) console.log(`${tool} 사용자 지정 교훈 경로 사용 (${item.path})`);
+        else if (item.migrated !== undefined) console.log(`${tool} 교훈 ${item.migrated}개 이전, 저장 경로 확인 (${item.path})`);
+        else if (item.storage) console.log(`${tool} 저장 경로 확인 (${item.path})`);
+        else if (item.retired) console.log(`${tool} 이전 PowerShell 실행 파일 정리 (${item.path})`);
+        else console.log(`${tool} ${item.added ? '갱신' : '기존 항목 확인'} (${item.path})`);
+        if (item.preserved) console.log(`이전 원본 보존 (${item.preserved})`);
+        if (item.backup) console.log(`변경 전 백업 (${item.backup})`);
+      }
+    } catch (error) {
+      console.error(`${tool}: ${error.message}`);
+      process.exitCode = 1;
     }
   }
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+if (import.meta.main ?? isMainModule(new URL(import.meta.url))) {
   try {
     await main(process.argv.slice(2));
   } catch (error) {

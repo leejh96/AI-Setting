@@ -1,7 +1,8 @@
+import { Buffer, isUtf8 } from 'node:buffer';
 import { spawn, spawnSync } from 'node:child_process';
-import { isUtf8 } from 'node:buffer';
-import { existsSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const HOOK_DIRECTORY = dirname(fileURLToPath(import.meta.url));
@@ -17,7 +18,9 @@ async function* readBlobs(objectIds, deadline, signal) {
   });
   const readFailure = () => new ScanFailure('커밋할 파일 내용을 읽지 못해 명령 실행을 차단했습니다.');
   let failure;
-  const closed = new Promise(resolve => child.once('close', (code) => resolve(code)));
+  const closed = new Promise(resolve => {
+    child.once('close', resolve);
+  });
   const fail = (error) => {
     if (failure) return;
     failure = error;
@@ -28,7 +31,7 @@ async function* readBlobs(objectIds, deadline, signal) {
   child.stdin.on('error', () => fail(readFailure()));
   child.stderr.on('error', () => fail(readFailure()));
   child.stderr.resume();
-  const timer = setTimeout(() => fail(new ScanFailure(TIMEOUT_REASON)), Math.max(1, deadline - Date.now()));
+  const timer = globalThis.setTimeout(() => fail(new ScanFailure(TIMEOUT_REASON)), Math.max(1, deadline - Date.now()));
   const check = () => {
     if (failure) throw failure;
     if (Date.now() >= deadline) throw new ScanFailure(TIMEOUT_REASON);
@@ -96,7 +99,7 @@ async function* readBlobs(objectIds, deadline, signal) {
     check();
     throw error instanceof ScanFailure ? error : readFailure();
   } finally {
-    clearTimeout(timer);
+    globalThis.clearTimeout(timer);
     child.stdin.destroy(); child.stdout.destroy();
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await closed;
@@ -104,7 +107,7 @@ async function* readBlobs(objectIds, deadline, signal) {
 }
 
 async function scanBlobs(objectIds, gitleaksBin, deadline) {
-  const controller = new AbortController();
+  const controller = new globalThis.AbortController();
   const active = new Set();
   let reason = null;
   const stop = (message) => {
@@ -127,12 +130,12 @@ async function scanBlobs(objectIds, gitleaksBin, deadline) {
       stop('시크릿 검사를 실행할 수 없어 커밋을 차단했습니다. Gitleaks 실행 환경을 확인하세요.');
       resolveScan(); return;
     }
-    const timer = setTimeout(() => stop(TIMEOUT_REASON), remaining);
+    const timer = globalThis.setTimeout(() => stop(TIMEOUT_REASON), remaining);
     const failed = () => stop('시크릿 검사를 완료하지 못해 커밋을 차단했습니다. Gitleaks 실행 환경과 설정을 확인하세요.');
     child.on('error', failed);
     child.stdin.on('error', failed);
     child.once('close', code => {
-      clearTimeout(timer);
+      globalThis.clearTimeout(timer);
       if (Date.now() >= deadline) stop(TIMEOUT_REASON);
       else if (code === LEAK_EXIT_CODE) stop('커밋 대상에서 시크릿 후보가 발견되어 명령 실행을 차단했습니다. 해당 값을 제거한 뒤 다시 git add 하세요.');
       else if (code !== 0) failed();
@@ -184,8 +187,15 @@ async function getCommitBlockReason() {
   try {
     const changed = executeGit(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z', '--diff-filter=ACMT', '--no-ext-diff', '--']);
     if (changed.status !== 0) return '커밋할 파일 목록을 읽지 못해 명령 실행을 차단했습니다.';
-    const gitleaksBin = process.env.AI_SETTING_GITLEAKS_BIN
-      || (existsSync('/opt/homebrew/bin/gitleaks') ? '/opt/homebrew/bin/gitleaks' : 'gitleaks');
+    const brew = process.platform === 'darwin' && ['/opt/homebrew/bin/gitleaks', '/usr/local/bin/gitleaks'].find(path => {
+      try {
+        accessSync(path, constants.X_OK);
+        return statSync(path).isFile();
+      } catch {
+        return false;
+      }
+    });
+    const gitleaksBin = process.env.AI_SETTING_GITLEAKS_BIN || brew || 'gitleaks';
     const records = changed.stdout.split('\0');
     if (records.at(-1) !== '' || records.length % 2 !== 1) return 'Git 인덱스를 읽지 못해 커밋을 차단했습니다.';
     const objectIds = new Set();

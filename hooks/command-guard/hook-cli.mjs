@@ -1,11 +1,14 @@
+import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
 import { inspectCommand } from './command-guard.mjs';
 
 export function hookCommand(url, antigravity) {
   const paths = [process.execPath, fileURLToPath(url)];
   if (process.platform !== 'win32') {
-    return paths.map(value => "'" + value.replaceAll("'", "'\\''") + "'").join(' ');
+    const runner = fileURLToPath(new URL('../run-node.sh', url));
+    return ['/bin/sh', runner, paths[1]].map(value => "'" + value.replaceAll("'", "'\\''") + "'").join(' ');
   }
   const normalized = paths.map(value => value.replaceAll('\\', '/'));
   const invocation = '& ' + normalized.map(value =>

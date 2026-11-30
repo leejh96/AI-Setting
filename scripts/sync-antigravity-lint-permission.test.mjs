@@ -92,6 +92,9 @@ test('읽기 차단 규칙과 해석할 수 없는 설정은 그대로 둔다', 
   for (const [original, error] of [
     [JSON.stringify({ userSettings: { globalPermissionGrants: { deny: ['read_file(*)'] } } }), /deny/u],
     [JSON.stringify({ userSettings: { globalPermissionGrants: { ask: ['read_file(*)'] } } }), /ask/u],
+    [JSON.stringify({ userSettings: { globalPermissionGrants: {
+      deny: ['read_file(' + join(home, '.gemini').replaceAll('\\', '/') + '/**)'],
+    } } }), /deny/u],
     ['{ malformed', /JSON/u],
   ]) {
     writeConfig(app, original);

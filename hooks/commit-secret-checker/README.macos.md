@@ -21,9 +21,8 @@ git config --global core.hooksPath "$(pwd)/hooks/commit-secret-checker"
 git config --show-origin --show-scope --get core.hooksPath
 ```
 
-Git 실행 환경의 PATH에서 Node를 찾을 수 있어야 합니다.
-커밋 검사기는 `/opt/homebrew/bin/gitleaks`가 있으면 우선 사용하고, 그렇지 않으면 PATH에서 찾습니다.
-별도 설치 경로는 `AI_SETTING_GITLEAKS_BIN`으로 지정할 수 있습니다.
+커밋 훅은 PATH, nvm 기본 버전, Homebrew 경로에서 Node.js 22 이상을 찾습니다. Git 실행 환경에서 `AI_SETTING_NODE_BIN`으로 실행 파일을 지정할 수도 있습니다. 훅을 별도 위치로 복사할 때는 `hooks/run-node.sh`를 `pre-commit`과 같은 폴더에 둡니다.
+커밋 검사기는 Homebrew 경로와 PATH에서 Gitleaks를 찾습니다. 별도 설치 경로는 `AI_SETTING_GITLEAKS_BIN`으로 지정할 수 있습니다.
 
 전역 등록은 즉시 적용됩니다. 프로젝트나 명령별 `core.hooksPath`가 전역 값을 덮어쓰면 이 훅이 적용되지 않습니다.
 저장소를 이동하거나 삭제하면 등록 경로도 갱신해야 합니다.

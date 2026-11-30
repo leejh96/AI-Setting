@@ -1,13 +1,47 @@
+import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
+import { accessSync, constants, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
 
 const HOOK_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const SCAN_TIMEOUT_MS = 30000;
 const LEAK_EXIT_CODE = 42;
 
+function macGitleaks() {
+  if (process.platform !== 'darwin') return undefined;
+  return ['/opt/homebrew/bin/gitleaks', '/usr/local/bin/gitleaks'].find(path => {
+    try {
+      accessSync(path, constants.X_OK);
+      return statSync(path).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+export function promptHookCommand(url, antigravity) {
+  const script = fileURLToPath(url);
+  const scanner = process.env.AI_SETTING_GITLEAKS_BIN;
+  if (process.platform !== 'win32') {
+    const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+    const runner = fileURLToPath(new URL('../run-node.sh', url));
+    const invocation = ['/bin/sh', runner, script].map(quote).join(' ');
+    return scanner ? `AI_SETTING_GITLEAKS_BIN=${quote(scanner)} ${invocation}` : invocation;
+  }
+  const quote = value => "'" + value.replaceAll('\\', '/').replace(/['\u2018-\u201b]/g, char => char + char) + "'";
+  const paths = [process.execPath, script].map(value => value.replaceAll('\\', '/'));
+  const invocation = `& ${paths.map(quote).join(' ')}`;
+  const prefix = scanner ? `$env:AI_SETTING_GITLEAKS_BIN = ${quote(scanner)}; ` : '';
+  if (!antigravity) return prefix + invocation;
+  if (!scanner && paths.every(value => /^[a-z]:\/[\w./-]+$/i.test(value))) return paths.join(' ');
+  const encoded = Buffer.from(prefix + invocation, 'utf16le').toString('base64');
+  return `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
+}
+
 export function getPromptScanWarning(prompt) {
-  const result = spawnSync(process.env.AI_SETTING_GITLEAKS_BIN || 'gitleaks', [
+  const result = spawnSync(process.env.AI_SETTING_GITLEAKS_BIN || macGitleaks() || 'gitleaks', [
     'stdin',
     '--config', join(HOOK_DIRECTORY, 'gitleaks.toml'),
     '--gitleaks-ignore-path', join(HOOK_DIRECTORY, '.disabled-gitleaksignore'),

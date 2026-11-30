@@ -678,7 +678,8 @@ function verifyCleanup(job, workspace, state, { workspaceRemoved = false } = {})
     const { name } = info;
     if (info.isFile() && (jobControlFiles.includes(name)
       || /^cleanup-receipt-[a-f0-9-]{36}\.tmp$/i.test(name)
-      || /^prompt(?:[-_][a-z0-9_-]+)?\.(?:txt|md)$/i.test(name))) continue;
+      || /^prompt(?:[-_][a-z0-9_-]+)?\.(?:txt|md)$/i.test(name)
+      || /^prompt[-_]swarm\.json$/i.test(name))) continue;
     if (info.isDirectory() && ['gemini', 'workspaces'].includes(name)) continue;
     if (info.isDirectory() && /^turn-[a-z0-9]{6}$/i.test(name)
       && readdirSync(join(job, name), { withFileTypes: true }).every(file => file.isFile()

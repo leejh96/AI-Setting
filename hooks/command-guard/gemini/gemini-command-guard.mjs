@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { hookCommand, runHook } from '../hook-cli.mjs';
 
 runHook(

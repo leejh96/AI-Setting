@@ -28,6 +28,9 @@ test('기존 교훈을 새 위치로 이전하고 권한을 등록하며 재동�
   const { codex, legacy, installation, lessons } = fixture(t);
   write(join(legacy, 'shared', 'shared.md'), 'legacy shared');
   write(join(legacy, 'projects', 'project-key', 'project.md'), 'legacy project');
+  write(join(legacy, '.legacy-migration-complete'), 'previous metadata');
+  write(join(legacy, 'shared', '.DS_Store'), 'old metadata');
+  write(join(lessons, 'shared', '.DS_Store'), 'local metadata');
   const oldScript = join(installation, 'scripts', 'location.ps1');
   write(oldScript, 'previous launcher');
   const permissionCalls = [];
@@ -44,6 +47,7 @@ test('기존 교훈을 새 위치로 이전하고 권한을 등록하며 재동�
   assert.equal(first.find(item => item.path === lessons).preserved, legacy);
   assert.equal(readFileSync(join(legacy, 'shared', 'shared.md'), 'utf8'), 'legacy shared');
   assert.equal(readFileSync(join(lessons, 'shared', 'shared.md'), 'utf8'), 'legacy shared');
+  assert.equal(readFileSync(join(lessons, 'shared', '.DS_Store'), 'utf8'), 'local metadata');
   assert.equal(readFileSync(join(lessons, 'projects', 'project-key', 'project.md'), 'utf8'), 'legacy project');
   for (const file of ['SKILL.md', 'scripts/location.mjs', 'scripts/git-files.mjs', 'references/storage.md']) {
     assert.deepEqual(readFileSync(join(installation, file)), readFileSync(new URL(file, skill)));
@@ -322,6 +326,7 @@ test('파일 조회는 주소 재작성 우선순위를 보존하고 확인이 �
 
 test('Git 실행 차단 시 bare 저장소에서 기존 프로젝트 키를 보존한다', t => {
   const { codex: home } = fixture(t);
+  write(join(home, '.gitconfig'), '[core]\n  bare = false\n');
   const bare = join(home, '저장소.git');
   mkdirSync(bare);
   git(bare, 'init', '--quiet', '--bare');
