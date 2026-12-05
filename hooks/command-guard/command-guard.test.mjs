@@ -59,8 +59,12 @@ const cases = {
     'git push origin --force-with-l :refs/heads/feature/topic',
     'git push origin --no-verify :refs/heads/feature/topic',
     'git push origin --dry-run --no-dry -d refs/heads/develop',
-    ...['develop', 'master', 'test', 'prod', 'Develop', 'MASTER', 'Test', 'PrOd']
-      .map(branch => `git push origin --del refs/heads/${branch}`),
+    ...['main', 'develop', 'master', 'test', 'prod', 'Main', 'Develop', 'MASTER', 'Test', 'PrOd']
+      .flatMap(branch => [
+        `git push origin --del refs/heads/${branch}`,
+        `git push origin --delete refs/heads/${branch}`,
+        `git push origin :refs/heads/${branch}`,
+      ]),
     'git push --prune origin',
     'git clean -fd -- tmp',
     'git reset --hard HEAD',
@@ -71,7 +75,7 @@ const cases = {
     'git checkout .',
     'git checkout -- .',
     'git checkout HEAD .',
-    ...['develop', 'master', 'test', 'prod', 'Develop', 'MASTER', 'Test', 'PrOd'].flatMap(branch => [
+    ...['main', 'develop', 'master', 'test', 'prod', 'Main', 'Develop', 'MASTER', 'Test', 'PrOd'].flatMap(branch => [
       `git branch -d ${branch}`,
       `git branch -D ${branch}`,
       `git branch --delete ${branch}`,
@@ -85,6 +89,7 @@ const cases = {
     'git branch -D --points-at HEAD prod',
     'git branch -D --format "%(refname)" master',
     'git -C ./repo branch -D develop',
+    'git -C ./repo branch -D main feature/topic',
     'git branch -D',
     'git branch -D "$BRANCH"',
     'git branch -D "${BRANCH}"',
@@ -114,10 +119,9 @@ const cases = {
     'git --no-lazy-fetch status --short',
     'git --exec-path',
     'git push',
+    'git push origin HEAD:main',
     'git push origin HEAD:develop',
     'git push origin :',
-    'git push origin --delete refs/heads/main',
-    'git push origin :refs/heads/main',
     'git push origin --delete refs/heads/feature/topic',
     'git push origin --delete refs/heads/fix/topic',
     'git push origin :refs/heads/release/topic',
@@ -128,6 +132,7 @@ const cases = {
     'git push origin -d refs/heads/feature/topic refs/heads/release/topic',
     'git push origin :refs/heads/feature/topic',
     'git push --push-o option origin :refs/heads/feature/topic',
+    'git push origin --dry-run --delete refs/heads/main',
     'git push origin --dry-run --delete refs/heads/prod',
     'git push -n --force origin feature',
     'git push -o --force origin feature',
@@ -143,11 +148,11 @@ const cases = {
     'git branch -d feature',
     'git branch -D feature',
     'git branch -df feature',
-    'git branch --delete main',
+    'git branch --delete cleanup',
     'git branch --del --force fix/topic release/1.0',
     'git branch -D release/v1+build fix/a=b user@topic',
     'git branch --d feature/test',
-    'git -C ./repo branch -D main feature/topic',
+    'git -C ./repo branch -D cleanup feature/topic',
     'git branch -D -u origin/develop feature',
     'git branch -D -- feature fix/1',
     'git branch -r -d origin/feature',
@@ -246,12 +251,15 @@ test('Windows 실행 파일 경로와 PowerShell 재귀 삭제를 판별한다',
   const inspect = (command) => inspectCommand(command, 'C:\\work\\repo', 'win32').decision;
   assert.equal(inspect('& "C:\\Program Files\\Git\\bin\\git.exe" push --force origin feature'), 'deny');
   assert.equal(inspect('& "C:\\Program Files\\Git\\bin\\git.exe" push origin --delete "refs/heads/feature/한글"'), 'allow');
-  assert.equal(inspect('git push origin --delete refs/heads/main'), 'allow');
+  assert.equal(inspect('git push origin --delete refs/heads/main'), 'deny');
+  assert.equal(inspect('git push origin :refs/heads/Main'), 'deny');
   assert.equal(inspect('git push origin :refs/heads/fix/bug'), 'allow');
   assert.equal(inspect('git push origin --delete refs/heads/prod'), 'deny');
   assert.equal(inspect('git push origin :refs/heads/Develop'), 'deny');
   assert.equal(inspect('git push origin --delete refs/heads/MASTER'), 'deny');
-  assert.equal(inspect('git branch -D main fix/bug release/v1'), 'allow');
+  assert.equal(inspect('git branch -D cleanup fix/bug release/v1'), 'allow');
+  assert.equal(inspect('git branch -D main fix/bug release/v1'), 'deny');
+  assert.equal(inspect('git branch -d Main'), 'deny');
   assert.equal(inspect('git branch -D Develop'), 'deny');
   assert.equal(inspect('git branch -d feature Prod'), 'deny');
   assert.equal(inspect('git branch -D %BRANCH%'), 'deny');
@@ -315,9 +323,18 @@ test('로컬 브랜치나 태그에 커밋이 보존된 깨끗한 비보호 연�
   }
 
   git(repo, 'worktree', 'add', '-b', 'main', mainWorktree);
-  assert.equal(inspect(remove(mainWorktree)), 'allow');
+  assert.equal(inspect(remove(mainWorktree)), 'deny');
+  assert.equal(inspect(forceRemove(mainWorktree)), 'deny');
   git(repo, 'worktree', 'add', '-b', 'fix/cleanup', fixWorktree);
   assert.equal(inspect(remove(fixWorktree)), 'allow');
+
+  const caseRepo = path.join(fixture, 'case-repo');
+  const caseMainWorktree = path.join(fixture, 'wt-Main');
+  git(fixture, 'init', '-b', 'trunk', caseRepo);
+  git(caseRepo, 'commit', '--allow-empty', '-m', 'base');
+  git(caseRepo, 'worktree', 'add', '-b', 'Main', caseMainWorktree);
+  assert.equal(inspect(remove(caseMainWorktree), caseRepo), 'deny');
+  assert.equal(inspect(forceRemove(caseMainWorktree), caseRepo), 'deny');
 
   git(repo, 'worktree', 'add', '-b', 'feature/submod', submodWorktree);
   const submodTargetCommit = git(submodWorktree, 'rev-parse', 'HEAD');
@@ -359,10 +376,13 @@ test('로컬 브랜치나 태그에 커밋이 보존된 깨끗한 비보호 연�
     };
     assert.equal(client.decision(runRegistered(remove(linked))), 'allow', name);
     assert.equal(client.decision(runRegistered(forceRemove(linked))), 'allow', name);
+    assert.equal(client.decision(runRegistered(remove(mainWorktree))), 'deny', name);
+    assert.equal(client.decision(runRegistered(forceRemove(mainWorktree))), 'deny', name);
     assert.equal(client.decision(runRegistered(remove(protectedWorktree))), 'deny', name);
     assert.equal(client.decision(runRegistered(forceRemove(protectedWorktree))), 'deny', name);
     if (name === 'antigravity') {
       assert.equal(client.decision(runRegistered(remove(linked), true)), 'allow');
+      assert.equal(client.decision(runRegistered(remove(mainWorktree), true)), 'deny');
       assert.equal(client.decision(runRegistered(remove(protectedWorktree), true)), 'deny');
     }
   }
@@ -501,9 +521,14 @@ for (const [name, client] of Object.entries(clients)) {
     const run = input => parseResult(spawnSync(process.execPath, [client.script], { input, encoding: 'utf8' }));
     assert.equal(client.decision(run(JSON.stringify(client.event('git status')))), 'allow');
     assert.equal(client.decision(run(JSON.stringify(client.event('git branch -D feature')))), 'allow');
+    assert.equal(client.decision(run(JSON.stringify(client.event('git branch -d main')))), 'deny');
+    assert.equal(client.decision(run(JSON.stringify(client.event('git branch -D Main')))), 'deny');
     assert.equal(client.decision(run(JSON.stringify(client.event('git branch -D develop')))), 'deny');
     assert.equal(client.decision(run(JSON.stringify(client.event('git branch -D feature master')))), 'deny');
-    assert.equal(client.decision(run(JSON.stringify(client.event('git push origin :refs/heads/main')))), 'allow');
+    assert.equal(client.decision(run(JSON.stringify(client.event('git push origin --delete refs/heads/main')))), 'deny');
+    assert.equal(client.decision(run(JSON.stringify(client.event('git push origin :refs/heads/main')))), 'deny');
+    assert.equal(client.decision(run(JSON.stringify(client.event('git push origin :refs/heads/Main')))), 'deny');
+    assert.equal(client.decision(run(JSON.stringify(client.event('git push origin HEAD:main')))), 'allow');
     assert.equal(client.decision(run(JSON.stringify(client.event('git push origin --delete refs/heads/release/topic')))), 'allow');
     assert.equal(client.decision(run(JSON.stringify(client.event('git push origin :refs/heads/feature/topic')))), 'allow');
     assert.equal(client.decision(run(JSON.stringify(client.event('git push origin :refs/heads/test')))), 'deny');

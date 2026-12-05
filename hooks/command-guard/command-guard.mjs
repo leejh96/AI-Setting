@@ -5,7 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { shellCommands } from './shell-commands.mjs';
 
-const protectedBranches = new Set(['develop', 'master', 'test', 'prod']);
+const protectedBranches = new Set(['main', 'develop', 'master', 'test', 'prod']);
 const literalBranchName = /^(?![-/.])(?!.*(?:\/\/|\.\.|@\{))[\p{L}\p{M}\p{N}._/@=+-]+(?<![/.])$/u;
 const literalPushArgument = /^(?!@)[\p{L}\p{M}\p{N}._/:@=+-]+$/u;
 const branchValueOptions = ['-u', '--set-upstream-to', '--points-at', '--sort', '--format'];
