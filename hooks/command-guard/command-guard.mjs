@@ -5,9 +5,19 @@ import path from 'node:path';
 import process from 'node:process';
 import { shellCommands } from './shell-commands.mjs';
 
-const protectedBranches = new Set(['main', 'master', 'develop', 'test', 'prod']);
-const featureBranchRef = /^refs\/heads\/feature\/[\p{L}\p{M}\p{N}._/-]+$/u;
+const protectedBranches = new Set(['develop', 'master', 'test', 'prod']);
+const literalBranchName = /^(?![-/.])(?!.*(?:\/\/|\.\.|@\{))[\p{L}\p{M}\p{N}._/@=+-]+(?<![/.])$/u;
 const literalPushArgument = /^(?!@)[\p{L}\p{M}\p{N}._/:@=+-]+$/u;
+const branchValueOptions = ['-u', '--set-upstream-to', '--points-at', '--sort', '--format'];
+const branchLongOptions = [
+  ...branchValueOptions.filter(option => option.startsWith('--')),
+  '--delete', '--force', '--remotes', '--all', '--list', '--move', '--copy',
+  '--track', '--no-track', '--unset-upstream', '--edit-description',
+  '--contains', '--no-contains', '--merged', '--no-merged',
+  '--color', '--no-color', '--column', '--no-column', '--abbrev', '--no-abbrev',
+  '--create-reflog', '--ignore-case', '--omit-empty', '--quiet', '--verbose',
+  '--show-current', '--recurse-submodules', '--no-recurse-submodules',
+];
 const pushValueOptions = ['--repo', '--receive-pack', '--exec', '--push-option', '--recurse-submodules', '-o'];
 const pushLongOptions = [
   ...pushValueOptions.filter(option => option.startsWith('--')),
@@ -27,8 +37,8 @@ const shellPrefixes = new Set(['!', '{', 'if', 'then', 'elif', 'else', 'while', 
 const commandWrappers = new Set(['command', 'exec', 'env', 'sudo', 'nohup', 'time']);
 const shellExecutables = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const assignment = /^[a-z_]\w*=/i;
-const directWorktreeRemove = /^[ \t]*git(?:\.exe)?[ \t]+worktree[ \t]+remove[ \t]+(?:--[ \t]+)?(?:'([^'\r\n]+)'|"([^"\r\n]+)"|([^ \t\r\n]+))[ \t]*$/i;
-const literalWorktreePath = /^(?![- ])[\p{L}\p{M}\p{N}_.@+ /:~-]+$/u;
+const posixWorktreePath = /^(?![- ])[\p{L}\p{M}\p{N}_.@+ /-]+(?<! )$/u;
+const windowsWorktreePath = /^(?![- ])[\p{L}\p{M}\p{N}_.@+ /:\\-]+(?<! )$/u;
 const gitRepositoryOverride = /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFIG(?:_.*)?|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|GRAFT_FILE|SHALLOW_FILE|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM)$/i;
 const codexTransportKeys = new Set();
 for (const host of ['chatgpt.com', 'chatgpt-staging.com']) {
@@ -103,13 +113,103 @@ function worktreeProbeEnv() {
   return env;
 }
 
+function isProtectedBranch(name) {
+  return protectedBranches.has(name.toLowerCase());
+}
+
+function isValidBranchName(name) {
+  return literalBranchName.test(name) && name !== '@' && !name.endsWith('.lock') && !name.includes('.lock/');
+}
+
+function isLiteralWorktreePath(target, windows) {
+  if (!target || /[\r\n]/.test(target)) return false;
+  if (!windows) return posixWorktreePath.test(target);
+  return windowsWorktreePath.test(target)
+    && !/^[a-z]:(?![/\\])/i.test(target)
+    && !/^[/\\~]/.test(target)
+    && !/\\\\/.test(target)
+    && !/\\$/.test(target)
+    && !target.replace(/^[a-z]:/i, '').includes(':');
+}
+
+function tokenizeDirectCommand(command) {
+  if (/[\r\n]/.test(command)) return null;
+  const tokens = [];
+  const pattern = /[ \t]*(?:'([^'\r\n]+)'|"([^"\r\n]+)"|([^\s'"\r\n]+))(?=[ \t]|$)/gy;
+  let index = 0;
+  while (index < command.length) {
+    if (/^[ \t]+$/.test(command.slice(index))) break;
+    pattern.lastIndex = index;
+    const match = pattern.exec(command);
+    if (!match) return null;
+    tokens.push(match[1] ?? match[2] ?? match[3]);
+    index = pattern.lastIndex;
+  }
+  return tokens;
+}
+
+function parseDirectWorktreeRemove(command, windows) {
+  const tokens = tokenizeDirectCommand(command);
+  if (!tokens || tokens.length < 4 || !/^git(?:\.exe)?$/i.test(tokens[0])) return null;
+
+  let index = 1;
+  const repoPaths = [];
+  while (index < tokens.length && tokens[index].startsWith('-')) {
+    const flag = tokens[index++];
+    if (flag === '-C') {
+      if (index >= tokens.length) return null;
+      repoPaths.push(tokens[index++]);
+    } else if (flag.startsWith('-C') && flag.length > 2) {
+      repoPaths.push(flag.slice(2));
+    } else {
+      return null;
+    }
+  }
+  if (tokens[index] !== 'worktree' || tokens[index + 1] !== 'remove') return null;
+  index += 2;
+
+  let parsingOptions = true;
+  let forced = false;
+  const operands = [];
+  while (index < tokens.length) {
+    const token = tokens[index++];
+    if (parsingOptions && token === '--') {
+      parsingOptions = false;
+    } else if (parsingOptions && (token === '-f' || token === '--force')) {
+      forced = true;
+    } else if (parsingOptions && token.startsWith('-')) {
+      return null;
+    } else {
+      operands.push(token);
+    }
+  }
+  if (operands.length !== 1) return null;
+  const target = operands[0];
+  if (!isLiteralWorktreePath(target, windows) || repoPaths.some(repoPath => !isLiteralWorktreePath(repoPath, windows))) {
+    return null;
+  }
+  return { repoPaths, target, forced };
+}
+
+function resolveLiteralDirectory(baseDir, inputPath, windows) {
+  const samePath = (left, right) => path.relative(left, right) === '';
+  let resolved = path.resolve(baseDir, inputPath);
+  const literalPath = path.isAbsolute(inputPath) ? inputPath : baseDir + path.sep + inputPath;
+  const canonicalPath = realpathSync.native(literalPath);
+  if (!samePath(resolved, canonicalPath)) {
+    if (!windows || !samePath(realpathSync.native(resolved), canonicalPath)) return null;
+    // Windows short names can resolve to the registered long path. Reject links along the path.
+    for (let ancestor = resolved; ancestor !== path.dirname(ancestor); ancestor = path.dirname(ancestor)) {
+      if (!lstatSync(ancestor).isDirectory()) return null;
+    }
+    resolved = canonicalPath;
+  }
+  return resolved;
+}
+
 function worktreeRemove(command, cwd, windows) {
-  const match = directWorktreeRemove.exec(command);
-  const target = match?.slice(1).find(part => part !== undefined);
-  if (!target || !literalWorktreePath.test(target) || /[\r\n]/.test(command)
-    || !windows && /[:~]/.test(target)
-    || windows && (/^[a-z]:(?!\/)/i.test(target) || /^[/~]/.test(target)
-      || target.replace(/^[a-z]:/i, '').includes(':'))) {
+  const parsed = parseDirectWorktreeRemove(command, windows);
+  if (!parsed) {
     return deny('워크트리 제거는 git worktree remove에 경로 하나를 직접 지정할 때만 허용됩니다.');
   }
 
@@ -128,25 +228,25 @@ function worktreeRemove(command, cwd, windows) {
     });
   }
 
-  let targetPath = path.resolve(cwd, target);
   const samePath = (left, right) => path.relative(left, right) === '';
+  let repoDir = cwd;
+  let targetPath;
   try {
-    const literalPath = path.isAbsolute(target) ? target : cwd + path.sep + target;
-    const canonicalPath = realpathSync.native(literalPath);
-    if (!samePath(targetPath, canonicalPath)) {
-      if (!windows || !samePath(realpathSync.native(targetPath), canonicalPath)) return deny(unverifiable);
-      // Windows short names can resolve to the registered long path. Reject links along the path.
-      for (let ancestor = targetPath; ancestor !== path.dirname(ancestor); ancestor = path.dirname(ancestor)) {
-        if (!lstatSync(ancestor).isDirectory()) return deny(unverifiable);
-      }
-      targetPath = canonicalPath;
+    for (const repoPath of parsed.repoPaths) {
+      repoDir = resolveLiteralDirectory(repoDir, repoPath, windows);
+      if (!repoDir) return deny(unverifiable);
     }
-    if (!lstatSync(path.join(targetPath, '.git')).isFile()) return deny(unverifiable);
+    targetPath = resolveLiteralDirectory(repoDir, parsed.target, windows);
+    if (!targetPath || !lstatSync(path.join(targetPath, '.git')).isFile()) return deny(unverifiable);
+    const relativeRepo = path.relative(targetPath, repoDir);
+    if (!relativeRepo || (!/^\.\.(?:[/\\]|$)/.test(relativeRepo) && !path.isAbsolute(relativeRepo))) {
+      return deny(unverifiable);
+    }
   } catch {
     return deny(unverifiable);
   }
 
-  const listing = git(cwd, ['worktree', 'list', '--porcelain', '-z']);
+  const listing = git(repoDir, ['worktree', 'list', '--porcelain', '-z']);
   if (listing.status !== 0) return deny(unverifiable);
   const worktrees = listing.stdout.split('\0\0').map(entry => entry.split('\0'));
   // Git lists the main worktree or bare repository first.
@@ -156,12 +256,30 @@ function worktreeRemove(command, cwd, windows) {
   const head = fields.find(field => /^HEAD (?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(field))?.slice('HEAD '.length);
   if (!head) return deny(unverifiable);
 
-  const common = git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  const checkout = git(targetPath, ['rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel', '--absolute-git-dir', 'HEAD']);
+  const branchField = fields.find(field => field.startsWith('branch '));
+  const detached = fields.includes('detached');
+  if (!branchField && !detached) return deny(unverifiable);
+  if (branchField) {
+    if (!branchField.startsWith('branch refs/heads/')) return deny(unverifiable);
+    if (isProtectedBranch(branchField.slice('branch refs/heads/'.length))) {
+      return deny('보호 대상 브랜치가 체크아웃된 워크트리는 제거할 수 없습니다.');
+    }
+  }
+
+  const common = git(repoDir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const checkout = git(targetPath, [
+    'rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel', '--absolute-git-dir',
+    'HEAD', '--symbolic-full-name', 'HEAD',
+  ]);
   if (common.status !== 0 || checkout.status !== 0) return deny(unverifiable);
-  const [targetCommon, topLevel, gitDir, targetHead] = checkout.stdout.trimEnd().split(/\r?\n/);
-  if (!targetCommon || !topLevel || !path.isAbsolute(gitDir ?? '') || targetHead !== head || !samePath(common.stdout.trimEnd(), targetCommon)
-    || !samePath(targetPath, topLevel)) return deny(unverifiable);
+  const checkoutLines = checkout.stdout.trimEnd().split(/\r?\n/);
+  if (checkoutLines.length !== 5) return deny(unverifiable);
+  const [targetCommon, topLevel, gitDir, targetHead, targetRef] = checkoutLines;
+  const expectedRef = branchField ? branchField.slice('branch '.length) : 'HEAD';
+  if (!targetCommon || !topLevel || !path.isAbsolute(gitDir ?? '') || targetHead !== head || targetRef !== expectedRef
+    || !samePath(common.stdout.trimEnd(), targetCommon) || !samePath(targetPath, topLevel)) {
+    return deny(unverifiable);
+  }
 
   try {
     for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'sequencer', 'BISECT_START']) {
@@ -173,9 +291,12 @@ function worktreeRemove(command, cwd, windows) {
   } catch {
     return deny(unverifiable);
   }
-  const index = git(targetPath, ['ls-files', '-v', '-z']);
+  const index = git(targetPath, ['ls-files', '--stage', '-v', '-z']);
   if (index.status !== 0) return deny(unverifiable);
   if (/(?:^|\0)[Sa-z] /.test(index.stdout)) return deny('워크트리에 변경 검사가 생략된 Git 인덱스 항목이 있습니다.');
+  if (parsed.forced && /(?:^|\0)[^\0\t ] 160000 [a-f0-9]+ \d\t/.test(index.stdout)) {
+    return deny('서브모듈(gitlink)이 포함된 워크트리는 강제 제거할 수 없습니다.');
+  }
   const status = git(targetPath, ['status', '--porcelain=v1', '-z', '--untracked-files=all',
     '--ignored=matching', '--ignore-submodules=none']);
   if (status.status !== 0) return deny(unverifiable);
@@ -187,7 +308,7 @@ function worktreeRemove(command, cwd, windows) {
   if (localRefs.status !== 0) return deny(unverifiable);
   if (localRefs.stdout) return deny('워크트리에 제거 시 사라지는 Git 참조가 있습니다.');
   // Only local branches and tags survive removal independently of the worktree.
-  const unpreserved = git(cwd, ['rev-list', '--max-count=1', '--not', '--branches', '--tags', '--stdin'],
+  const unpreserved = git(repoDir, ['rev-list', '--max-count=1', '--not', '--branches', '--tags', '--stdin'],
     head + '\n' + reflog.stdout);
   if (unpreserved.status !== 0) return deny(unverifiable);
   if (unpreserved.stdout) return deny('워크트리에 로컬 브랜치나 태그에 보존되지 않은 커밋이 있습니다.');
@@ -223,15 +344,15 @@ function gitCommand(args, context) {
     const refspecs = flags.has('--repo') ? operands : operands.slice(1);
     const deletions = deleteFlag ? refspecs : refspecs.filter(ref => ref.startsWith(':') && ref !== ':')
       .map(ref => ref.slice(1));
-    if (deletions.some(ref => protectedBranches.has(ref.replace(/^refs\/heads\//, '')))) {
+    if (deletions.some(ref => isProtectedBranch(ref.replace(/^refs\/heads\//i, '')))) {
       return deny('보호 대상 원격 브랜치를 삭제하는 명령입니다.');
     }
     if (flags.has('--force-with-lease')) return deny('원격 Git 이력을 다시 쓰는 명령입니다.');
     if (flags.has('--prune')) return deny('원격 Git ref가 삭제될 수 있습니다.');
     if ((deleteFlag || deletions.length) && (deletions.length === 0 || deletions.length !== refspecs.length
-      || !deletions.every(ref => featureBranchRef.test(ref))
+      || !deletions.every(ref => ref.startsWith('refs/heads/') && isValidBranchName(ref.slice('refs/heads/'.length)))
       || !argumentsAfterOperation.every(arg => literalPushArgument.test(arg)))) {
-      return deny('원격 삭제는 refs/heads/feature/ 아래 브랜치를 명시한 경우에만 허용됩니다.');
+      return deny('원격 삭제는 refs/heads/ 아래 비보호 브랜치를 명시한 경우에만 허용됩니다.');
     }
     return;
   }
@@ -244,12 +365,36 @@ function gitCommand(args, context) {
     return;
   }
 
+  if (operation === 'branch') {
+    const { flags, operands } = options(argumentsAfterOperation, branchValueOptions, [], branchLongOptions);
+    const deleting = flags.has('-D') || flags.has('-d') || flags.has('--delete');
+    if (!deleting) return;
+
+    const forced = flags.has('-f') || flags.has('--force');
+    const remoteTracking = flags.has('-r') || flags.has('--remotes');
+    const allBranches = flags.has('-a') || flags.has('--all');
+    if ((remoteTracking || allBranches) && (flags.has('-D') || forced)) {
+      return deny('원격 추적 또는 전체 브랜치 범위의 강제 삭제는 차단됩니다.');
+    }
+    if (!operands.length) {
+      return deny('삭제할 브랜치를 명시해야 합니다.');
+    }
+    for (const target of operands) {
+      if (!isValidBranchName(target)) {
+        return deny('명시적인 로컬 브랜치 이름만 삭제할 수 있습니다.');
+      }
+      if (isProtectedBranch(target.replace(/^refs\/heads\//i, ''))) {
+        return deny('보호 대상 브랜치는 삭제할 수 없습니다.');
+      }
+    }
+    return;
+  }
+
   const { flags, operands } = options(argumentsAfterOperation, [
     '-s', '--source', '-b', '-B', '--pathspec-from-file', '-e', '--exclude',
   ], [], gitWorktreeOptions);
   const forced = flags.has('-f') || flags.has('--force');
-  const removingWorktree = operation === 'worktree' && operands[0] === 'remove';
-  if (removingWorktree && !forced) {
+  if (operation === 'worktree' && operands[0] === 'remove') {
     return worktreeRemove(context.command, context.cwd, context.windows);
   }
   if (operation === 'clean' && !dryRun(flags)) {
@@ -265,10 +410,8 @@ function gitCommand(args, context) {
     || (operation === 'switch' && (forced || flags.has('--discard-changes')))) {
     return deny('작업 공간의 미커밋 변경이 사라질 수 있습니다.');
   }
-  if ((operation === 'branch' && (flags.has('-D') || forced && (flags.has('-d') || flags.has('--delete'))))
-    || removingWorktree
-    || (operation === 'stash' && ['clear', 'drop'].includes(operands[0]))) {
-    return deny('브랜치, 작업 공간 또는 stash의 작업이 사라질 수 있습니다.');
+  if (operation === 'stash' && ['clear', 'drop'].includes(operands[0])) {
+    return deny('stash의 작업이 사라질 수 있습니다.');
   }
 }
 
