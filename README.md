@@ -27,6 +27,8 @@ ai-setting/
 │   ├── bug-diagnosis/  # 불명확·반복 실패의 원인 분리와 최소 수정
 │   ├── korean-writing/  # 한국어 업무 문서 작성·퇴고
 │   ├── task-lessons/   # 재사용할 작업 교훈의 조회·기록·정리
+│   ├── github-issue-create/ # GitHub 이슈·제안 등록과 미디어 첨부
+│   ├── github-pr-create/    # GitHub PR, 전후 비교 댓글, Slack 답글
 │   ├── tech-research/    # 기술, 기존 코드베이스와 구현 결정의 배경 조사
 │   └── antigravity-worker/ # ACP 세션으로 위임
 ├── archive/
@@ -64,6 +66,8 @@ ai-setting/
 | [implementation-choice](skills/implementation-choice/SKILL.md) | 새 기능이나 구조 변경의 구현 방식을 선택할 때 | 기존 호출부와 계약을 확인하고 가능한 방식과 결론이 달라지는 조건 비교 |
 | [code-review-workflow](skills/code-review-workflow/SKILL.md) | 코드 변경의 완료 전 검토 | 동작·품질·보안·호환성·테스트를 점검하고 마지막에 린트 |
 | [service-quality-check](skills/service-quality-check/SKILL.md) | 구현된 기능 전체의 보안, 성능 또는 운영 비용 점검 | 진입점에서 후속 처리까지 따라가며 영향과 근거를 확인하고 개선 우선순위 제시 |
+| [github-issue-create](skills/github-issue-create/SKILL.md) | GitHub 이슈·제안 등록 | 제목 접두어 구분, 재현·제안 맥락 작성, 스크린샷·영상 첨부 |
+| [github-pr-create](skills/github-pr-create/SKILL.md) | GitHub PR 생성과 후속 공유 | 이슈 기반 작업 연결, PR 전후 비교 댓글, 원래 Slack 요청 스레드에 답글 |
 | [tech-research](skills/tech-research/SKILL.md) | 기술의 동작·지원·호환성, 기존 코드베이스, 구현 결정의 배경 조사 | 공식 자료, 코드·테스트, 커밋·PR·설계 기록에서 확인된 사실과 추론을 구분 |
 | [antigravity-worker](skills/antigravity-worker/SKILL.md) | Codex에서 Antigravity 워커를 ACP로 실행 | 같은 ACP 세션 재개, 작업별 모델·추론 수준 선택, 슬래시 명령 조회 |
 
