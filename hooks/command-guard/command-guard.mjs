@@ -298,9 +298,9 @@ function worktreeRemove(command, cwd, windows) {
     return deny('서브모듈(gitlink)이 포함된 워크트리는 강제 제거할 수 없습니다.');
   }
   const status = git(targetPath, ['status', '--porcelain=v1', '-z', '--untracked-files=all',
-    '--ignored=matching', '--ignore-submodules=none']);
+    '--ignored=no', '--ignore-submodules=none']);
   if (status.status !== 0) return deny(unverifiable);
-  if (status.stdout) return deny('워크트리에 커밋하지 않은 변경, 미추적 파일 또는 Git이 무시하는 파일이 있습니다.');
+  if (status.stdout) return deny('워크트리에 커밋하지 않은 변경 또는 미추적 파일이 있습니다.');
 
   const reflog = git(targetPath, ['reflog', 'show', '--format=%H', 'HEAD']);
   if (reflog.status !== 0) return deny(unverifiable);

@@ -430,7 +430,12 @@ test('로컬 브랜치나 태그에 커밋이 보존된 깨끗한 비보호 연�
   assert.equal(inspect(remove(linked)), 'deny');
   assert.equal(inspect(forceRemove(linked)), 'deny');
   git(repo, 'worktree', 'unlock', linked);
-  for (const file of ['ignored.txt', 'untracked.txt', 'tracked.txt']) {
+  writeFileSync(path.join(linked, 'ignored.txt'), 'ignored contents\n');
+  assert.equal(git(linked, 'status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching'), '!! ignored.txt');
+  const ignoredOnly = inspectCommand(remove(linked), repo);
+  assert.equal(ignoredOnly.decision, 'allow', ignoredOnly.reason);
+  assert.equal(inspect(forceRemove(linked)), 'allow');
+  for (const file of ['untracked.txt', 'tracked.txt']) {
     const name = path.join(linked, file);
     writeFileSync(name, 'uncommitted\n');
     assert.equal(inspect(remove(linked)), 'deny', file);
