@@ -14,9 +14,8 @@ const preload = join(root, 'scanner.mjs');
 writeFileSync(preload, `import cp from 'node:child_process';import fs from 'node:fs';import{syncBuiltinESMExports}from'node:module';
 const original=cp.spawnSync;cp.spawnSync=(program,args,options)=>{
   if(args[0]!=='stdin')return original(program,args,options);
-  fs.writeFileSync(process.env.SCAN_TRACE,JSON.stringify({program,args,stdio:options.stdio,timeout:options.timeout,killSignal:options.killSignal,inputMatches:options.input==='synthetic-private-input'}));
+  fs.writeFileSync(process.env.SCAN_TRACE,JSON.stringify({program,args,stdio:options.stdio,hasTimeout:Object.hasOwn(options,'timeout'),inputMatches:options.input==='synthetic-private-input'}));
   const mode=process.env.SCAN_MODE;
-  if(mode==='timeout')return{status:null,error:{code:'ETIMEDOUT'}};
   if(mode==='missing')return{status:null,error:{code:'ENOENT'}};
   if(mode==='signal')return{status:null,signal:'SIGTERM'};
   return{status:Number(mode||0)};
@@ -53,7 +52,6 @@ function run(script, args, input, env) {
 const failures = [
   ['42', /시크릿 후보가 발견되었습니다/],
   ['1', /검사 중 오류/],
-  ['timeout', /검사 시간이 초과/],
   ['missing', /검사를 실행할 수 없습니다/],
   ['signal', /검사를 실행할 수 없습니다/],
 ];
@@ -84,7 +82,7 @@ for (const client of ['codex', 'gemini']) {
       const scan = JSON.parse(readFileSync(f.trace, 'utf8'));
       assert.equal(scan.inputMatches, true);
       assert.deepEqual(scan.stdio, ['pipe', 'ignore', 'ignore']);
-      assert.equal(scan.timeout, 30000); assert.equal(scan.killSignal, 'SIGKILL');
+      assert.equal(scan.hasTimeout, false);
       assert.ok(scan.args.includes('--ignore-gitleaks-allow'));
       assert.ok(scan.args.includes('--redact=100'));
       assert.ok(!scan.args.includes('synthetic-private-input'));
@@ -104,7 +102,8 @@ function commandFrom(client, output) {
   const config = JSON.parse(output);
   const handler = client === 'codex' ? config.hooks.UserPromptSubmit[0].hooks[0]
     : config['ai-setting-secret-checker'].PreInvocation[0];
-  assert.equal(handler.timeout, 45); return handler.command;
+  assert.equal(handler.timeout, 600);
+  return handler.command;
 }
 
 for (const client of ['codex', 'gemini']) {

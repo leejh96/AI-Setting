@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { getPromptScanWarning, promptHookCommand } from '../secret-checker.mjs';
+import { getPromptScanWarning, promptHookCommand, PROMPT_HOOK_TIMEOUT_SECONDS } from '../secret-checker.mjs';
 
 function block(reason) {
   process.stdout.write(`${JSON.stringify({ decision: 'block', reason, systemMessage: reason })}\n`);
@@ -12,7 +12,7 @@ function printConfig() {
     description: '사용자 입력의 시크릿 후보를 Gitleaks로 검사합니다.',
     hooks: {
       UserPromptSubmit: [{ hooks: [{
-        type: 'command', command, timeout: 45,
+        type: 'command', command, timeout: PROMPT_HOOK_TIMEOUT_SECONDS,
         statusMessage: '사용자 입력 시크릿 검사',
       }] }],
     },

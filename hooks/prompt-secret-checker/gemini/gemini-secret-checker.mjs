@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import process from 'node:process';
-import { getPromptScanWarning, promptHookCommand } from '../secret-checker.mjs';
+import { getPromptScanWarning, promptHookCommand, PROMPT_HOOK_TIMEOUT_SECONDS } from '../secret-checker.mjs';
 
 function respondPreInvocation(injectSteps = []) {
   process.stdout.write(`${JSON.stringify({ injectSteps })}\n`);
@@ -25,7 +25,7 @@ function printConfig() {
         {
           type: 'command',
           command,
-          timeout: 45,
+          timeout: PROMPT_HOOK_TIMEOUT_SECONDS,
         },
       ],
     },

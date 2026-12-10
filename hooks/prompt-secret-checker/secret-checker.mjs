@@ -6,8 +6,8 @@ import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 
 const HOOK_DIRECTORY = dirname(fileURLToPath(import.meta.url));
-const SCAN_TIMEOUT_MS = 30000;
 const LEAK_EXIT_CODE = 42;
+export const PROMPT_HOOK_TIMEOUT_SECONDS = 600;
 
 function macGitleaks() {
   if (process.platform !== 'darwin') return undefined;
@@ -55,14 +55,9 @@ export function getPromptScanWarning(prompt) {
     input: prompt,
     encoding: 'utf8',
     stdio: ['pipe', 'ignore', 'ignore'],
-    timeout: SCAN_TIMEOUT_MS,
-    killSignal: 'SIGKILL',
     windowsHide: true,
   });
 
-  if (result.error?.code === 'ETIMEDOUT') {
-    return '시크릿 검사 시간이 초과되었습니다. Gitleaks 실행 환경을 확인하세요.';
-  }
   if (result.error || result.signal || result.status === null) {
     return '시크릿 검사를 실행할 수 없습니다. Gitleaks 설치와 실행 경로를 확인하세요.';
   }
