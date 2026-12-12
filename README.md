@@ -67,7 +67,7 @@ ai-setting/
 | [code-review-workflow](skills/code-review-workflow/SKILL.md) | 코드 변경의 완료 전 검토 | 동작·품질·보안·호환성·테스트를 점검하고 마지막에 린트 |
 | [service-quality-check](skills/service-quality-check/SKILL.md) | 구현된 기능 전체의 보안, 성능 또는 운영 비용 점검 | 진입점에서 후속 처리까지 따라가며 영향과 근거를 확인하고 개선 우선순위 제시 |
 | [github-issue-create](skills/github-issue-create/SKILL.md) | GitHub 이슈·제안 등록 | 제목 접두어 구분, 재현·제안 맥락 작성, 스크린샷·영상 첨부 |
-| [github-pr-create](skills/github-pr-create/SKILL.md) | GitHub PR 생성과 후속 공유 | 이슈 기반 작업 연결, PR 전후 비교 댓글, 원래 Slack 요청 스레드에 답글 |
+| [github-pr-create](skills/github-pr-create/SKILL.md) | GitHub `develop` 대상 PR 생성과 후속 공유 | 이슈 기반 작업 연결, PR 전후 비교 댓글, 요청 범위에 포함된 경우 원래 Slack 요청 스레드에 답글 |
 | [tech-research](skills/tech-research/SKILL.md) | 기술의 동작·지원·호환성, 기존 코드베이스, 구현 결정의 배경 조사 | 공식 자료, 코드·테스트, 커밋·PR·설계 기록에서 확인된 사실과 추론을 구분 |
 | [antigravity-worker](skills/antigravity-worker/SKILL.md) | Codex에서 Antigravity 워커를 ACP로 실행 | 같은 ACP 세션 재개, 작업별 모델·추론 수준 선택, 슬래시 명령 조회 |
 
@@ -107,7 +107,7 @@ ai-setting/
 
 ## 코드 검토와 린트
 
-`code-review-workflow`는 범위·산출물, 동작, 코드 품질, 보안, 호환성, 실행 검증 순서로 각 단계의 문서를 읽습니다. 실행 검증에서는 테스트 후 마지막에 린트를 실행합니다. 테스트나 필수 검사에 린트가 이미 포함됐다면 최종 파일의 검사 범위를 확인한 뒤 그 결과를 재사용합니다. 문제를 고치면 동작 검토부터 다시 시작하고, 최종 변경에서 필수 검사가 모두 통과하면 완료로 보고합니다. 린트는 프로젝트 규칙을 우선 적용하고 별도 규칙이 없는 JS·TS에는 스킬에 포함된 전역 규칙을 적용합니다. [린트 규칙과 예외](skills/code-review-workflow/references/lint.md)
+`code-review-workflow`는 범위·산출물, 동작, 코드 품질, 보안, 호환성, 실행 검증 순서로 검토합니다. 여섯 안내 문서는 한 번에 읽을 수 있습니다. 실행 검증에서는 테스트 후 마지막에 린트를 실행합니다. 테스트나 필수 검사에 린트가 이미 포함됐다면 최종 파일의 검사 범위를 확인한 뒤 그 결과를 재사용합니다. 문제를 고치면 동작 검토부터 다시 시작하고, 최종 변경에서 필수 검사가 모두 통과하면 완료로 보고합니다. 린트는 프로젝트 규칙을 우선 적용하고 별도 규칙이 없는 JS·TS에는 스킬에 포함된 전역 규칙을 적용합니다. [린트 규칙과 예외](skills/code-review-workflow/references/lint.md)
 
 저장소 루트에서 `node scripts/sync-code-review-workflow.mjs`를 실행해 스킬·단계별 문서·린트 실행기를 두 도구에 복사합니다. 한 도구만 설치하려면 `codex` 또는 `antigravity`를 인자로 전달합니다. Antigravity 설치는 스킬의 린트 폴더 읽기 권한도 등록합니다.
 
@@ -168,7 +168,7 @@ cd ai-setting
 
 ## 설치 상태 점검
 
-저장소 루트에서 `node scripts/check-install.mjs`를 실행하면 Codex·Antigravity·Git의 전체 설치를 점검합니다. 전역 지침·스킬·린트 실행기·훅의 설치 파일을 원본과 비교하고, 두 도구의 전역 `hooks.json` 등록과 실행 경로, Git 전역 `pre-commit` 경로도 확인합니다. `codex`, `antigravity`, `git` 중 하나를 인자로 전달하면 해당 대상만 점검합니다.
+저장소 루트에서 `node scripts/check-install.mjs`를 실행하면 Codex·Antigravity·Git의 전체 설치를 점검합니다. 전역 지침·스킬·린트 실행기·훅의 설치 파일을 원본과 비교하고, 두 도구의 전역 `hooks.json` 등록과 실행 경로, Git 전역 `pre-commit` 경로도 확인합니다. 명령 검사 5초·입력 검사 600초의 등록 제한 시간, Codex 상태 문구, Antigravity 그룹 키도 대조합니다. `codex`, `antigravity`, `git` 중 하나를 인자로 전달하면 해당 대상만 점검합니다.
 
 누락·불일치·중복·비활성화 또는 폐기된 실행 경로가 발견되면 종료 코드 `1`을 반환합니다. 폐기 경로 검사는 이 저장소에서 교체한 스크립트와 이전 워커 이름, 해당 도구에서 제외되는 스킬을 확인합니다. 훅의 신뢰 등록과 새 세션에서의 실행 여부는 앱에서 확인합니다.
 

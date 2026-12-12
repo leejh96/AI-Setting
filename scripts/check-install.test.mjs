@@ -37,6 +37,22 @@ test('macOS Node 실행기는 Homebrew nvm을 찾고 훅 표준 입력을 보존
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, process.execPath + '\nhook input\n');
+
+  const nvm = join(home, '.nvm');
+  const alias = join(nvm, 'alias', 'default');
+  const exact = join(nvm, 'versions', 'node', process.version, 'bin', 'node');
+  mkdirSync(dirname(alias), { recursive: true });
+  mkdirSync(dirname(exact), { recursive: true });
+  symlinkSync(process.execPath, exact);
+  for (const version of [process.version, process.versions.node, 'lts/*', '999.0.1', process.version + '\nother']) {
+    writeFileSync(alias, version + '\n');
+    const lookup = spawnSync('/bin/sh', [join(repo, 'hooks', 'run-node.sh')], {
+      encoding: 'utf8', env: { ...process.env, HOME: home, NVM_DIR: nvm, AI_SETTING_NODE_BIN: '',
+        HOMEBREW_PREFIX: brew, FIXTURE_NODE: process.execPath, PATH: '/usr/bin:/bin' },
+    });
+    assert.equal(lookup.status, 0, lookup.stderr);
+    assert.equal(lookup.stdout.trim(), [process.version, process.versions.node].includes(version) ? exact : process.execPath);
+  }
 });
 
 for (const hook of ['command-guard', 'prompt-secret-checker']) {
@@ -330,6 +346,23 @@ test('설치 점검은 생성된 등록을 읽고 복사본 차이와 설정 오
   const config = JSON.parse(readFileSync(codexConfig, 'utf8'));
   const geminiConfig = join(gemini, 'hooks.json');
   const geminiBefore = JSON.parse(readFileSync(geminiConfig, 'utf8'));
+  const codexDrift = globalThis.structuredClone(config);
+  codexDrift.hooks.UserPromptSubmit[0].hooks[0].timeout = 1;
+  delete codexDrift.hooks.PreToolUse[0].hooks[0].statusMessage;
+  const geminiDrift = globalThis.structuredClone(geminiBefore);
+  delete geminiDrift['ai-setting-command-guard'].PreToolUse[0].hooks[0].timeout;
+  geminiDrift.renamed = geminiDrift['ai-setting-secret-checker'];
+  delete geminiDrift['ai-setting-secret-checker'];
+  writeFileSync(codexConfig, JSON.stringify(codexDrift));
+  writeFileSync(geminiConfig, JSON.stringify(geminiDrift));
+  const metadata = scan();
+  assert.equal(metadata.status, 1);
+  assert.match(metadata.stdout, /UserPromptSubmit\r?\n {2}- timeout 불일치 \(기대 600초\)/);
+  assert.match(metadata.stdout, /PreToolUse\r?\n {2}- statusMessage 불일치/);
+  assert.match(metadata.stdout, /PreToolUse\r?\n {2}- timeout 불일치 \(기대 5초\)/);
+  assert.match(metadata.stdout, /PreInvocation\r?\n {2}- Antigravity 훅 그룹 키 불일치/);
+  writeFileSync(codexConfig, JSON.stringify(config));
+  writeFileSync(geminiConfig, JSON.stringify(geminiBefore));
   for (const [adapter, base, file, original] of [
     ['codex', codex, codexConfig, config], ['gemini', gemini, geminiConfig, geminiBefore],
   ]) {

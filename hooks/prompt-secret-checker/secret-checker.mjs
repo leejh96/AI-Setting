@@ -1,7 +1,9 @@
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
+import console from 'node:console';
 import { accessSync, constants, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 
@@ -41,6 +43,7 @@ export function promptHookCommand(url, antigravity) {
 }
 
 export function getPromptScanWarning(prompt) {
+  const started = performance.now();
   const result = spawnSync(process.env.AI_SETTING_GITLEAKS_BIN || macGitleaks() || 'gitleaks', [
     'stdin',
     '--config', join(HOOK_DIRECTORY, 'gitleaks.toml'),
@@ -57,6 +60,11 @@ export function getPromptScanWarning(prompt) {
     stdio: ['pipe', 'ignore', 'ignore'],
     windowsHide: true,
   });
+
+  const elapsed = performance.now();
+  if (elapsed >= 1000) {
+    console.error(`prompt-secret-checker: beforeScanMs=${Math.round(started)} scanMs=${Math.round(elapsed - started)}`);
+  }
 
   if (result.error || result.signal || result.status === null) {
     return '시크릿 검사를 실행할 수 없습니다. Gitleaks 설치와 실행 경로를 확인하세요.';

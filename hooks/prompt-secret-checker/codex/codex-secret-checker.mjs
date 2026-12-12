@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
 import process from 'node:process';
+import { json } from 'node:stream/consumers';
 import { getPromptScanWarning, promptHookCommand, PROMPT_HOOK_TIMEOUT_SECONDS } from '../secret-checker.mjs';
 
 function block(reason) {
@@ -19,10 +19,10 @@ function printConfig() {
   }, null, 2)}\n`);
 }
 
-function runHook() {
+async function runHook() {
   let event;
   try {
-    event = JSON.parse(readFileSync(0, 'utf8'));
+    event = await json(process.stdin);
   } catch {
     block('시크릿 검사 입력을 읽을 수 없어 요청을 차단했습니다. 훅 설정을 확인하세요.');
     return;
@@ -41,7 +41,7 @@ try {
   if (process.argv.length === 3 && process.argv[2] === '--print-config') {
     printConfig();
   } else if (process.argv.length === 2) {
-    runHook();
+    await runHook();
   } else {
     block('시크릿 검사 실행 인자가 올바르지 않아 요청을 차단했습니다.');
   }

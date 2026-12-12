@@ -295,8 +295,10 @@ test('로컬 브랜치나 태그에 커밋이 보존된 깨끗한 비보호 연�
   const remove = target => 'git worktree remove -- "' + target.replaceAll(path.sep, '/') + '"';
   const forceRemove = target => 'git worktree remove --force -- "' + target.replaceAll(path.sep, '/') + '"';
   git(fixture, 'init', '-b', 'trunk', repo);
-  writeFileSync(path.join(repo, '.gitignore'), 'ignored.txt\n');
-  git(repo, 'add', '.gitignore');
+  writeFileSync(path.join(repo, '.gitignore'), 'ignored.txt\nnode_modules/\n/build/\ndist/\n.next/\n.env*\nlocal.properties\n');
+  mkdirSync(path.join(repo, 'src', 'build'), { recursive: true });
+  writeFileSync(path.join(repo, 'src', 'build', 'README.md'), 'tracked');
+  git(repo, 'add', '.gitignore', 'src/build/README.md');
   git(repo, 'commit', '-m', 'base');
   git(fixture, 'init', '-b', 'main', otherRepo);
   git(otherRepo, 'commit', '--allow-empty', '-m', 'other');
@@ -306,6 +308,40 @@ test('로컬 브랜치나 태그에 커밋이 보존된 깨끗한 비보호 연�
   git(linked, 'add', 'tracked.txt');
   git(linked, 'commit', '-m', 'feature');
   assert.equal(inspect(remove(linked)), 'allow');
+  const cleanup = remove(linked) + ' && git branch -d -- feature/linked';
+  git(repo, 'update-ref', 'refs/remotes/origin/feature/linked', 'feature/linked');
+  assert.equal(inspect(cleanup), 'deny');
+  git(repo, 'tag', 'linked-preserved', 'feature/linked');
+  assert.equal(inspect(cleanup), 'allow');
+  assert.equal(inspect('git -C . worktree remove "../linked worktree" && git -C . branch --delete feature/linked'), 'allow');
+  for (const tail of ['branch -D feature/linked', 'branch -d main', 'branch -d other', 'branch -d "$BRANCH"',
+    'branch -d feature/linked extra', '-C ../other branch -d feature/linked', 'branch -d feature/linked && git status']) {
+    assert.equal(inspect(remove(linked) + ' && git ' + tail), 'deny', tail);
+  }
+  assert.equal(inspect(forceRemove(linked) + ' && git branch -d feature/linked'), 'deny');
+  for (const folder of ['node_modules/pkg', 'build', 'dist', 'packages/ui/.next']) {
+    const dir = path.join(linked, folder);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'output.js'), 'generated');
+    assert.equal(inspect(remove(linked)), 'allow', folder);
+    assert.equal(inspect(cleanup), 'allow', folder);
+    assert.equal(inspect(forceRemove(linked)), 'deny', folder);
+    for (const name of ['.env.local', '.npmrc', 'private.key', '.envrc', 'auth.p8', 'local.properties']) {
+      writeFileSync(path.join(dir, name), 'local');
+      assert.equal(inspect(cleanup), 'deny', name);
+      rmSync(path.join(dir, name));
+    }
+  }
+  writeFileSync(path.join(linked, '.env'), 'local');
+  assert.equal(inspect(cleanup), 'deny');
+  rmSync(path.join(linked, '.env'));
+  const settings = path.join(linked, 'src', 'build', 'local.properties');
+  writeFileSync(settings, 'local');
+  assert.equal(inspect(cleanup), 'deny');
+  rmSync(settings);
+  for (const folder of ['node_modules', 'dist', 'build', 'packages']) {
+    rmSync(path.join(linked, folder), { recursive: true });
+  }
   assert.equal(inspect(forceRemove(linked)), 'allow');
   assert.equal(inspect('git worktree remove -f "' + linked.replaceAll(path.sep, '/') + '"'), 'allow');
   assert.equal(inspect(remove('../linked worktree')), 'allow');
@@ -430,15 +466,11 @@ test('로컬 브랜치나 태그에 커밋이 보존된 깨끗한 비보호 연�
   assert.equal(inspect(remove(linked)), 'deny');
   assert.equal(inspect(forceRemove(linked)), 'deny');
   git(repo, 'worktree', 'unlock', linked);
-  writeFileSync(path.join(linked, 'ignored.txt'), 'ignored contents\n');
-  assert.equal(git(linked, 'status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching'), '!! ignored.txt');
-  const ignoredOnly = inspectCommand(remove(linked), repo);
-  assert.equal(ignoredOnly.decision, 'allow', ignoredOnly.reason);
-  assert.equal(inspect(forceRemove(linked)), 'allow');
-  for (const file of ['untracked.txt', 'tracked.txt']) {
+  for (const file of ['ignored.txt', 'untracked.txt', 'tracked.txt']) {
     const name = path.join(linked, file);
     writeFileSync(name, 'uncommitted\n');
     assert.equal(inspect(remove(linked)), 'deny', file);
+    assert.equal(inspect(cleanup), 'deny', file);
     assert.equal(inspect(forceRemove(linked)), 'deny', file);
     assert.match(codex.reason(runWithEnv(transportEnv)), /커밋하지 않은 변경/, file);
     if (file === 'tracked.txt') git(linked, 'restore', file);
@@ -460,6 +492,7 @@ test('로컬 브랜치나 태그에 커밋이 보존된 깨끗한 비보호 연�
   git(linked, 'bisect', 'reset');
 
   git(repo, 'worktree', 'add', '--detach', detached, 'HEAD');
+  assert.equal(inspect(remove(detached) + ' && git branch -d feature/linked'), 'deny');
   assert.equal(inspect(remove(detached)), 'allow');
   assert.equal(inspect(forceRemove(detached)), 'allow');
   git(detached, 'commit', '--allow-empty', '-m', 'detached only');
@@ -480,6 +513,13 @@ test('로컬 브랜치나 태그에 커밋이 보존된 깨끗한 비보호 연�
   git(repo, 'worktree', 'remove', '--', linked);
   assert.equal(existsSync(linked), false);
   assert.equal(git(repo, 'branch', '--list', 'feature/linked'), '  feature/linked');
+  mkdirSync(path.join(fixWorktree, 'node_modules'));
+  writeFileSync(path.join(fixWorktree, 'node_modules', 'generated'), 'test');
+  assert.equal(inspect(remove(fixWorktree) + ' && git branch -d -- fix/cleanup'), 'allow');
+  git(repo, 'worktree', 'remove', '--', fixWorktree);
+  git(repo, 'branch', '-d', '--', 'fix/cleanup');
+  assert.equal(existsSync(fixWorktree), false);
+  assert.equal(git(repo, 'branch', '--list', 'fix/cleanup'), '');
 });
 
 const clients = {

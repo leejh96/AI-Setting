@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL, URL } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout } from 'node:timers/promises';
 
 const root = mkdtempSync(join(tmpdir(), 'prompt-hook-test-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -14,7 +16,7 @@ const preload = join(root, 'scanner.mjs');
 writeFileSync(preload, `import cp from 'node:child_process';import fs from 'node:fs';import{syncBuiltinESMExports}from'node:module';
 const original=cp.spawnSync;cp.spawnSync=(program,args,options)=>{
   if(args[0]!=='stdin')return original(program,args,options);
-  fs.writeFileSync(process.env.SCAN_TRACE,JSON.stringify({program,args,stdio:options.stdio,hasTimeout:Object.hasOwn(options,'timeout'),inputMatches:options.input==='synthetic-private-input'}));
+  fs.appendFileSync(process.env.SCAN_TRACE,JSON.stringify({program,args,stdio:options.stdio,hasTimeout:Object.hasOwn(options,'timeout'),inputMatches:options.input==='synthetic-private-input'}));
   const mode=process.env.SCAN_MODE;
   if(mode==='missing')return{status:null,error:{code:'ENOENT'}};
   if(mode==='signal')return{status:null,signal:'SIGTERM'};
@@ -56,6 +58,27 @@ const failures = [
   ['signal', /검사를 실행할 수 없습니다/],
 ];
 for (const client of ['codex', 'gemini']) {
+  test(`${client} 분할 입력의 끝까지 기다린 뒤 한 번 검사하고 지연 시간만 기록한다`, async () => {
+    const f = fixture(client);
+    const child = spawn(process.execPath, [f.script], {
+      env: { ...f.env, SCAN_MODE: '42' }, windowsHide: true, timeout: 8000,
+    });
+    const closed = once(child, 'close');
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    const bytes = Buffer.from(JSON.stringify({ ...JSON.parse(f.input), extra: '한'.repeat(32000) }));
+    const split = bytes.indexOf('한') + 1;
+    child.stdin.write(bytes.subarray(0, split));
+    await setTimeout(1250);
+    assert.equal(existsSync(f.trace), false);
+    child.stdin.end(bytes.subarray(split));
+    assert.deepEqual(await closed, [0, null]);
+    assert.match(stdout, /시크릿 후보가 발견/);
+    assert.match(stderr, /^prompt-secret-checker: beforeScanMs=\d+ scanMs=\d+\n$/);
+    assert.equal(JSON.parse(readFileSync(f.trace, 'utf8')).inputMatches, true);
+  });
+
   test(`#1 정상 검사: ${client}는 안내 없이 통과한다`, () => {
     const f = fixture(client), result = run(f.script, [], f.input, { ...f.env, SCAN_MODE: '0' });
     if (client === 'codex') assert.equal(result.stdout, '');

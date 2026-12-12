@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -149,7 +149,9 @@ function tokenizeDirectCommand(command) {
 }
 
 function parseDirectWorktreeRemove(command, windows) {
-  const tokens = tokenizeDirectCommand(command);
+  const commands = command.split('&&');
+  if (commands.length > 2) return null;
+  const tokens = tokenizeDirectCommand(commands[0]);
   if (!tokens || tokens.length < 4 || !/^git(?:\.exe)?$/i.test(tokens[0])) return null;
 
   let index = 1;
@@ -166,6 +168,7 @@ function parseDirectWorktreeRemove(command, windows) {
     }
   }
   if (tokens[index] !== 'worktree' || tokens[index + 1] !== 'remove') return null;
+  const prefixLength = index;
   index += 2;
 
   let parsingOptions = true;
@@ -188,7 +191,42 @@ function parseDirectWorktreeRemove(command, windows) {
   if (!isLiteralWorktreePath(target, windows) || repoPaths.some(repoPath => !isLiteralWorktreePath(repoPath, windows))) {
     return null;
   }
-  return { repoPaths, target, forced };
+  let deleteBranch;
+  if (commands.length === 2) {
+    const next = tokenizeDirectCommand(commands[1]);
+    const prefix = tokens.slice(0, prefixLength);
+    if (forced || !next || !prefix.every((word, i) => next[i] === word)) return null;
+    const [operation, flag, ...args] = next.slice(prefix.length);
+    if (operation !== 'branch' || !['-d', '--delete'].includes(flag)) return null;
+    if (args[0] === '--') args.shift();
+    if (args.length !== 1 || !isValidBranchName(args[0])) return null;
+    deleteBranch = args[0];
+  }
+  return { repoPaths, target, forced, deleteBranch };
+}
+
+const generatedDirectories = new Set(['node_modules', 'dist', 'build', '.next']);
+const localFile = /^(?:\.git|\.env(?:rc)?(?:\..*)?|\.npmrc|\.yarnrc(?:\.yml)?|local\.properties|.*\.(?:pem|key|p8|p12|pfx|jks|keystore))$/i;
+
+// Git reports an ignored directory as one entry. Check its contents without following links.
+function onlyGeneratedFiles(status, root, deadline) {
+  const directories = [];
+  for (const record of status.split('\0')) {
+    if (!record) continue;
+    if (!record.startsWith('!! ')) return false;
+    const name = record.slice(3);
+    if (!name.endsWith('/') || !generatedDirectories.has(name.split('/').at(-2))) return false;
+    directories.push(path.join(root, name));
+  }
+  while (directories.length) {
+    if (Date.now() >= deadline) return false;
+    const directory = directories.pop();
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (localFile.test(entry.name)) return false;
+      if (entry.isDirectory()) directories.push(path.join(directory, entry.name));
+    }
+  }
+  return true;
 }
 
 function resolveLiteralDirectory(baseDir, inputPath, windows) {
@@ -210,7 +248,7 @@ function resolveLiteralDirectory(baseDir, inputPath, windows) {
 function worktreeRemove(command, cwd, windows) {
   const parsed = parseDirectWorktreeRemove(command, windows);
   if (!parsed) {
-    return deny('워크트리 제거는 git worktree remove에 경로 하나를 직접 지정할 때만 허용됩니다.');
+    return deny('워크트리 경로 하나를 직접 지정하세요. 이어서 실행할 수 있는 명령은 같은 브랜치의 일반 삭제(&& git branch -d)뿐입니다.');
   }
 
   const unverifiable = 'Git에 등록된 연결 워크트리와 작업 상태를 확인하지 못했습니다.';
@@ -259,6 +297,9 @@ function worktreeRemove(command, cwd, windows) {
   const branchField = fields.find(field => field.startsWith('branch '));
   const detached = fields.includes('detached');
   if (!branchField && !detached) return deny(unverifiable);
+  if (parsed.deleteBranch && branchField !== 'branch refs/heads/' + parsed.deleteBranch) {
+    return deny('워크트리와 함께 삭제할 브랜치가 체크아웃된 브랜치와 다릅니다.');
+  }
   if (branchField) {
     if (!branchField.startsWith('branch refs/heads/')) return deny(unverifiable);
     if (isProtectedBranch(branchField.slice('branch refs/heads/'.length))) {
@@ -298,9 +339,15 @@ function worktreeRemove(command, cwd, windows) {
     return deny('서브모듈(gitlink)이 포함된 워크트리는 강제 제거할 수 없습니다.');
   }
   const status = git(targetPath, ['status', '--porcelain=v1', '-z', '--untracked-files=all',
-    '--ignored=no', '--ignore-submodules=none']);
+    '--ignored=matching', '--ignore-submodules=none']);
   if (status.status !== 0) return deny(unverifiable);
-  if (status.stdout) return deny('워크트리에 커밋하지 않은 변경 또는 미추적 파일이 있습니다.');
+  try {
+    if (status.stdout && (parsed.forced || !onlyGeneratedFiles(status.stdout, targetPath, deadline))) {
+      return deny('워크트리에 커밋하지 않은 변경, 미추적 파일 또는 보존해야 하는 무시 파일이 있습니다.');
+    }
+  } catch {
+    return deny(unverifiable);
+  }
 
   const reflog = git(targetPath, ['reflog', 'show', '--format=%H', 'HEAD']);
   if (reflog.status !== 0) return deny(unverifiable);
@@ -308,7 +355,8 @@ function worktreeRemove(command, cwd, windows) {
   if (localRefs.status !== 0) return deny(unverifiable);
   if (localRefs.stdout) return deny('워크트리에 제거 시 사라지는 Git 참조가 있습니다.');
   // Only local branches and tags survive removal independently of the worktree.
-  const unpreserved = git(repoDir, ['rev-list', '--max-count=1', '--not', '--branches', '--tags', '--stdin'],
+  const exclude = parsed.deleteBranch ? ['--exclude=' + parsed.deleteBranch] : [];
+  const unpreserved = git(repoDir, ['rev-list', '--max-count=1', '--not', ...exclude, '--branches', '--tags', '--stdin'],
     head + '\n' + reflog.stdout);
   if (unpreserved.status !== 0) return deny(unverifiable);
   if (unpreserved.stdout) return deny('워크트리에 로컬 브랜치나 태그에 보존되지 않은 커밋이 있습니다.');

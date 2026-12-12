@@ -20,6 +20,9 @@ Gitleaks의 기본 탐지 규칙을 사용하며 별도 LLM 호출이나 키의 
 - 차단 안내와 경고에는 입력 원문, 시크릿 값, Gitleaks 로그를 포함하지 않습니다.
 
 검사 입력은 프로세스의 표준 입력으로 전달하며 셸 명령 인자나 임시파일로 저장하지 않습니다.
+두 어댑터 모두 나뉘어 전달된 JSON을 표준 입력이 끝날 때까지 비동기로 읽습니다.
+Node 시작부터 검사 반환까지 1초 이상 걸리면 표준 오류에 검사 전 시간(`beforeScanMs`)과 Gitleaks 실행 시간(`scanMs`)만 밀리초 단위로 남깁니다.
+앱의 대기열과 셸의 Node 탐색 시간은 포함하지 않습니다. 별도 로그 파일을 만들지 않으며 앱이 표준 오류를 보관하지 않을 수도 있습니다.
 원문 대신 탐지 여부만 사용하고, Gitleaks의 출력과 로그는 폐기합니다.
 Antigravity는 이벤트의 `lastUserInput`을 우선 사용합니다. 해당 필드가 없으면 대화 기록을 끝에서 64KiB씩 읽어 최신 사용자 입력을 찾습니다.
 기록 전체를 메모리에 올리지 않으며 UTF-8 문자와 줄이 청크 경계에 걸려도 연결한 뒤 해석합니다.
@@ -51,6 +54,7 @@ hooks/prompt-secret-checker/
 - [Windows 설정 안내](README.windows.md)
 
 Node.js 22 이상과 `stdin` 명령을 지원하는 Gitleaks가 필요합니다. Gitleaks 8.30.1로 검증했습니다.
+macOS에서 PATH에 지원되는 Node가 없고 nvm 기본값이 정확한 버전이면 해당 설치 경로를 먼저 확인합니다. 별칭·범위이거나 해당 실행 파일을 쓸 수 없으면 기존 nvm 조회를 사용합니다.
 공식 설치 방법은 [Gitleaks 프로젝트](https://github.com/gitleaks/gitleaks#installing)를 참고하세요.
 Linux에서는 공식 릴리스나 해당 운영체제의 설치 방법을 사용하며, 실행은 아직 검증하지 않았습니다.
 검사기는 `AI_SETTING_GITLEAKS_BIN`으로 지정한 경로를 우선 사용합니다. macOS에서는 Homebrew 경로인 `/opt/homebrew/bin/gitleaks`, `/usr/local/bin/gitleaks`를 확인한 뒤 `PATH`에서 찾습니다.

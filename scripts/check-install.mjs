@@ -23,8 +23,10 @@ const retiredSkillPaths = [
   'review-workflow',
 ];
 const hooks = [
-  ['prompt-secret-checker', 'secret-checker', 'UserPromptSubmit', 'PreInvocation'],
-  ['command-guard', 'command-guard', 'PreToolUse', 'PreToolUse'],
+  { hook: 'prompt-secret-checker', entry: 'secret-checker', codexEvent: 'UserPromptSubmit', geminiEvent: 'PreInvocation',
+    timeout: 600, statusMessage: '사용자 입력 시크릿 검사' },
+  { hook: 'command-guard', entry: 'command-guard', codexEvent: 'PreToolUse', geminiEvent: 'PreToolUse',
+    timeout: 5, statusMessage: '위험한 터미널 명령 검사' },
 ];
 const commitHook = join('hooks', 'commit-secret-checker');
 const commitFiles = new Set(['pre-commit', 'commit-secret-checker.mjs', 'gitleaks.toml']);
@@ -144,12 +146,12 @@ function invocation(command) {
 function readRegistrations(home, codex) {
   const config = JSON.parse(readFileSync(join(home, 'hooks.json'), 'utf8').replace(/^\uFEFF/, ''));
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid hook configuration');
-  const sections = codex ? [config.hooks] : Object.values(config);
-  return sections.flatMap(section => Object.entries(section ?? {}).flatMap(([event, groups]) => {
+  const sections = codex ? [['hooks', config.hooks]] : Object.entries(config);
+  return sections.flatMap(([key, section]) => Object.entries(section ?? {}).flatMap(([event, groups]) => {
     if (!Array.isArray(groups)) return [];
     return groups.flatMap(group => (group?.hooks ?? [group]).map(handler => ({
       ...invocation(handler?.type === 'command' ? handler.command : undefined),
-      event, matcher: group?.matcher,
+      event, key, matcher: group?.matcher, timeout: handler?.timeout, statusMessage: handler?.statusMessage,
       enabled: section.enabled !== false && group?.enabled !== false && handler?.enabled !== false,
     })));
   }));
@@ -159,12 +161,18 @@ function matchesTool(matcher, tool) {
   return matcher === '^' + tool + '$';
 }
 
-function checkRegistration(registrations, label, path, event, tool, secret) {
+function checkRegistration(registrations, label, path, definition, codex) {
+  const event = codex ? definition.codexEvent : definition.geminiEvent;
+  const secret = definition.hook === 'prompt-secret-checker';
+  const tool = secret ? undefined : (codex ? 'Bash' : 'run_command');
   const found = registrations.filter(entry => entry.event === event && entry.script && basename(entry.script) === basename(path));
   const problems = [];
   if (found.length !== 1) problems.push(found.length ? '같은 이벤트에 중복 등록됨' : '등록 누락');
   for (const entry of found) {
     if (!entry.enabled) problems.push('등록 비활성화됨');
+    if (entry.timeout !== definition.timeout) problems.push(`timeout 불일치 (기대 ${definition.timeout}초)`);
+    if (codex && entry.statusMessage !== definition.statusMessage) problems.push('statusMessage 불일치');
+    if (!codex && entry.key !== 'ai-setting-' + definition.entry) problems.push('Antigravity 훅 그룹 키 불일치');
     if (!isAbsolute(entry.script) || !sameInstallPath(entry.script, path)) problems.push('등록이 예상 설치본을 가리키지 않음');
     if (entry.runner) {
       const runner = join(dirname(dirname(path)), 'run-node.sh');
@@ -260,8 +268,9 @@ function checkClient(codex, runtime) {
   catch (error) {
     report(`${name} hooks.json`, [error.code === 'ENOENT' ? '등록 파일 누락' : '등록 파일을 읽거나 해석할 수 없음']);
   }
-  for (const [hook, entry, codexEvent, geminiEvent] of hooks) {
+  for (const definition of hooks) {
     if (!hooksDirectory) break;
+    const { hook, entry } = definition;
     const source = join('hooks', hook);
     const installed = join(home, source);
     const label = `${name} ${hook}`;
@@ -273,8 +282,7 @@ function checkClient(codex, runtime) {
     }
     if (!registrations) continue;
     const script = join(installed, adapter, `${adapter}-${entry}.mjs`);
-    const tool = hook === 'command-guard' ? (codex ? 'Bash' : 'run_command') : undefined;
-    checkRegistration(registrations, label, script, codex ? codexEvent : geminiEvent, tool, hook === 'prompt-secret-checker');
+    checkRegistration(registrations, label, script, definition, codex);
   }
   checkRetiredReview(name, home, codex, registrations);
   if (runtime && skillsDirectory) {
